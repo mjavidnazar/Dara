@@ -59,7 +59,7 @@ export function buildPortfolioAiContext({
   - سود/زیان جاری (محقق‌نشده): ${money(m.unrealizedProfit)}
   - سود/زیان شناسایی‌شده (معاملات گذشته): ${money(m.realizedProfit)}
   - سود کل: ${money(m.totalProfit)} (${m.returnCapitalBase > 0 ? percent(m.profitPercent) : "—"})
-  - مخرج درصد بازده: ${money(m.returnCapitalBase)}${assetMode(m.asset) === "cash" ? "؛ مبنای ویژهٔ حساب نقدی" : "؛ خریدهای ورود مجدد از سود/عواید از مخرج حذف‌اند ولی در موجودی و بهای تمام‌شده می‌مانند؛ خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند"}`;
+  - مخرج درصد بازده: ${money(m.returnCapitalBase)}${assetMode(m.asset) === "cash" ? "؛ مبنای ویژهٔ حساب نقدی" : "؛ خریدهای ورود مجدد با عواید فروش ثبت‌شده (شامل اصل سرمایهٔ برگشتی) به‌طور خودکار پوشش داده می‌شوند و فقط کسریِ بدون پوشش سرمایهٔ تازه شمرده می‌شود؛ همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند؛ خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند"}`;
   });
 
   // Active bourse stocks detail
@@ -75,7 +75,7 @@ export function buildPortfolioAiContext({
   - سود محقق‌شده از فروش‌ها: ${money(s.realized)}
   - سود نقدی دریافتی (DPS): ${money(s.paidDividend)} (مطالبات در انتظار: ${money(s.pendingDividend)})
   - سود کل نماد: ${money(s.profit)} (${s.returnCapitalBase > 0 ? percent(s.profitPercent) : "—"})
-  - مخرج بازده نماد: ${money(s.returnCapitalBase)}؛ خریدهای ورود مجدد از مخرج حذف‌اند اما در تعداد و بهای تمام‌شده می‌مانند`;
+  - مخرج بازده نماد: ${money(s.returnCapitalBase)}؛ عواید فروش ثبت‌شده، شامل اصل سرمایهٔ برگشتی، به‌صورت خودکار به خریدهای ورود مجدد تخصیص یافته و فقط کسریِ پوشش‌نیافته وارد مخرج شده است؛ همهٔ خریدها در تعداد و بهای تمام‌شده می‌مانند`;
   });
 
   // Recent transactions (up to 10)
@@ -105,7 +105,7 @@ ${
     ? `[وضعیت سبد سهام بورس]
 - ارزش روز سهام بورس: ${money(bourseSummary?.currentValue || 0)}
 - بیشترین پول درگیر بورس (اوج مجموع بهای سهام موجود در پایان یک روز): ${money(bourseSummary?.peakOpenCost || 0)}${bourseSummary?.peakOpenCostDate ? `، پایان ${toPersianDate(bourseSummary.peakOpenCostDate)}` : ""}؛ شاخص جداگانهٔ مواجهه است و ساعت واقعی سفارش‌ها برای حدس اوج میان‌روز ثبت نشده
-- مخرج بازده بورس: خریدهای سرمایهٔ تازه از بیرون ${money(bourseSummary?.returnCapitalBase || 0)}؛ خریدهای صریحاً ورود مجدد از سود/عواید از مخرج حذف‌اند، خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند
+- مخرج بازده بورس: خریدهای سرمایهٔ تازه از بیرون ${money(bourseSummary?.returnCapitalBase || 0)}؛ برای خریدهای ورود مجدد، عواید فروشِ ثبت‌شده (با احتساب اصل سرمایهٔ برگشتی) خودکار تخصیص می‌یابد و کسریِ خرید سرمایهٔ تازه است؛ خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند
 - نسبت سود محقق‌شده (فروش‌ها + مجامع پرداخت‌شده) به سرمایهٔ تازهٔ بیرونی: ${bourseSummary?.returnCapitalBase ? percent(bourseSummary.realizedReturnPercent) : "—"}؛ سود محقق‌شده ${money(bourseSummary?.realizedProfit || 0)}
 - نسبت سود قیمتی سهام موجود به بهای خرید همین سهام: ${bourseSummary?.currentCost ? percent(bourseSummary.currentProfitPercent) : "—"}؛ سود فعلی ${money(bourseSummary?.currentProfit || 0)}
 - نسبت سود کل (محقق‌شده + سود فعلی + مجامع در انتظار) به سرمایهٔ تازهٔ بیرونی: ${bourseSummary?.returnCapitalBase ? percent(bourseSummary.toDateReturnPercent) : "—"}؛ سود کل ${money(bourseSummary?.toDateProfit || 0)}؛ همان درصد کارت بورس در دارایی‌ها و نه بازده سالانه

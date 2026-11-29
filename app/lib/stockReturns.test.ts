@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StocksDashboardView } from "../components/Views";
-import { calculateBourseSummary, emptyData, money, peakOpenStockCost, percent, signedMoney, stockMetrics, toPersianDate } from "./portfolio";
+import { buildPurchaseFundingAllocation, calculateBourseSummary, emptyData, money, peakOpenStockCost, percent, signedMoney, stockMetrics, toPersianDate } from "./portfolio";
 import type { PortfolioData, StockDividend, StockOrder, StockPrice } from "./types";
 
 const orders: StockOrder[] = [
@@ -24,13 +24,15 @@ function portfolio(stockOrders = orders, stockPrices = prices, stockDividends = 
 }
 
 function summary(data: PortfolioData) {
-  const items = stockMetrics(data.stockOrders, data.stockPrices, data.stockDividends);
-  return calculateBourseSummary(items, data.stockOrders, data.assets, data.transactions, data.prices);
+  const funding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders).byPurchase;
+  const items = stockMetrics(data.stockOrders, data.stockPrices, data.stockDividends, funding);
+  return calculateBourseSummary(items, data.stockOrders, data.assets, data.transactions, data.prices, funding);
 }
 
 function stockView(data: PortfolioData) {
-  const items = stockMetrics(data.stockOrders, data.stockPrices, data.stockDividends);
-  const stockSummary = calculateBourseSummary(items, data.stockOrders, data.assets, data.transactions, data.prices);
+  const funding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders).byPurchase;
+  const items = stockMetrics(data.stockOrders, data.stockPrices, data.stockDividends, funding);
+  const stockSummary = calculateBourseSummary(items, data.stockOrders, data.assets, data.transactions, data.prices, funding);
   return renderToStaticMarkup(createElement(StocksDashboardView, {
     items, data, stockSummary,
     onSavePrices: () => {}, onManagePrices: () => {}, onSaveHamiInterest: () => {},
@@ -204,23 +206,36 @@ test("an explicitly reinvested stock purchase stays in holdings but not in the o
   assert.match(returnCard(markup, "current"), /<h2>—<\/h2>/);
 });
 
-test("only-reinvestment holdings have no outside-capital return denominator", () => {
+test("stock return base automatically covers reinvestment buys from prior sale proceeds once", () => {
+  const reinvestmentOrders: StockOrder[] = [
+    { id: "outside", symbol: "الف", type: "buy", quantity: 1, unitPrice: 100, totalPrice: 100, date: "2026-01-01", purchaseCapitalType: "new_capital" },
+    { id: "sale", symbol: "الف", type: "sell", quantity: 1, unitPrice: 150, totalPrice: 150, date: "2026-01-02" },
+    { id: "reinvested", symbol: "الف", type: "buy", quantity: 2, unitPrice: 100, totalPrice: 200, date: "2026-01-03", purchaseCapitalType: "reinvestment" },
+    { id: "later-reinvested", symbol: "الف", type: "buy", quantity: 1, unitPrice: 100, totalPrice: 100, date: "2026-01-04", purchaseCapitalType: "reinvestment" },
+  ];
+  const items = stockMetrics(reinvestmentOrders, [], []);
+  assert.equal(items[0].purchases, 400, "all purchases remain in the holding cost");
+  assert.equal(items[0].returnCapitalBase, 250,
+    "100 initial fresh + 50 uncovered on the first reinvestment + 100 when proceeds are exhausted");
+  assert.equal(calculateBourseSummary(items, reinvestmentOrders).returnCapitalBase, 250,
+    "the overall stock summary uses the same automatic sale-proceeds allocation");
+});
+
+test("a reinvestment purchase with no earlier sale proceeds counts its uncovered amount as fresh capital", () => {
   const reinvested: StockOrder[] = [
     { id: "reinvest-buy", symbol: "الف", type: "buy", quantity: 1, unitPrice: 100, totalPrice: 100, date: "2026-01-01", purchaseCapitalType: "reinvestment" },
     { id: "reinvest-sale", symbol: "الف", type: "sell", quantity: 1, unitPrice: 150, totalPrice: 150, date: "2026-01-02" },
   ];
   const data = portfolio(reinvested, [], []);
   const s = summary(data);
-  assert.equal(s.returnCapitalBase, 0);
+  assert.equal(s.returnCapitalBase, 100, "the buy had no earlier sale proceeds, so its entire amount is fresh");
   assert.equal(s.realizedProfit, 50);
-  assert.equal(s.realizedReturnPercent, 0);
+  assert.equal(s.realizedReturnPercent, 50);
   const markup = stockView(data);
-  for (const id of ["realized", "current", "total"]) {
-    assert.match(returnCard(markup, id), /<h2>—<\/h2>/);
-    assert.doesNotMatch(returnCard(markup, id), /٪/);
-  }
-  assert.match(markup, /class="pill-badge neutral">—<\/span>/, "the sold-stock table also shows no percentage without a denominator");
-  assert.match(markup, /مبنای بازده: ۰ تومان/);
+  assert.match(returnCard(markup, "realized"), /<h2 class="positive-text">\+۵۰٪<\/h2>/);
+  assert.match(returnCard(markup, "current"), /<h2>—<\/h2>/);
+  assert.match(returnCard(markup, "total"), /<h2 class="positive-text">\+۵۰٪<\/h2>/);
+  assert.match(markup, /مبنای بازده: ۱۰۰ تومان/);
 });
 
 test("the stock view shows all three percentages, amounts and denominators with explicit labels", () => {
@@ -236,7 +251,7 @@ test("the stock view shows all three percentages, amounts and denominators with 
   assert.ok(realized.includes(signedMoney(34)));
   assert.ok(realized.includes(money(250)));
   assert.ok(realized.includes(money(200)), "peak open cost is still shown as separate exposure");
-  assert.match(realized, /مخرج: خریدهای سرمایهٔ تازه از بیرون/);
+  assert.match(realized, /مخرج: سهم سرمایهٔ تازهٔ بیرونی در خریدها/);
   assert.ok(realized.includes(toPersianDate("2026-01-01")));
 
   const current = returnCard(markup, "current");

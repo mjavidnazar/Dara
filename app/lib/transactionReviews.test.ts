@@ -13,6 +13,7 @@ const asOf = "2026-11-11";
 const bank: Asset = { id: "bank", name: "بانک", category: "نقد", currentPrice: 1, color: "#777", createdAt: asOf };
 const hami: Asset = { id: "hami", name: "حامی", category: "نقد", currentPrice: 1, color: "#377", createdAt: asOf };
 const kian: Asset = { id: "kian", name: "کیان", category: "نقد", currentPrice: 1, color: "#734", createdAt: asOf };
+const gold: Asset = { id: "gold", name: "طلا", category: "طلا آبشده", currentPrice: 70, color: "#a83", createdAt: asOf };
 function tx(id: string, assetId: string, type: "buy" | "sell", amount: number,
   date: string, extra: Partial<Transaction> = {}): Transaction {
   return { id, assetId, type, quantity: amount, unitPrice: 1, totalPrice: amount,
@@ -150,6 +151,33 @@ test("ledger rows display only their own review, reasons, and an inline edit act
   assert.doesNotMatch(rowFor(markup, "ردیف بدون هشدار"), /transaction-review-row|ویرایش همین ردیف/);
   assert.doesNotMatch(markup, /نرخ جدید را ثبت کنید/);
   assert.equal(JSON.stringify(data), before);
+});
+
+test("the ledger explains automatic sale-proceeds coverage and the fresh remainder", () => {
+  const data: PortfolioData = { ...emptyData(), assets: [bank, gold], transactions: [
+    tx("initial-buy", gold.id, "buy", 100, "2026-11-01", {
+      quantity: 1, unitPrice: 100, purchaseCapitalType: "new_capital", notes: "خرید اولیه دارایی",
+    }),
+    tx("asset-sale", gold.id, "sell", 80, "2026-11-02", {
+      quantity: 1, unitPrice: 80, notes: "فروش ثبت‌شده",
+    }),
+    tx("reinvest-asset", gold.id, "buy", 100, "2026-11-03", {
+      quantity: 1, unitPrice: 100, purchaseCapitalType: "reinvestment", notes: "خرید ورود مجدد دارایی",
+    }),
+  ], stockOrders: [
+    { id: "reinvest-stock", symbol: "آزمایش", type: "buy", quantity: 1, unitPrice: 50,
+      totalPrice: 50, date: "2026-11-04", sourceAssetId: bank.id,
+      purchaseCapitalType: "reinvestment", notes: "خرید ورود مجدد سهم" },
+  ] };
+  const markup = renderLedger(data, report(data));
+  const assetRow = rowFor(markup, "خرید ورود مجدد دارایی");
+  const stockRow = rowFor(markup, "خرید ورود مجدد سهم");
+
+  assert.match(assetRow, /عواید فروش تخصیص‌یافته: ۸۰ تومان/);
+  assert.match(assetRow, /کسریِ سرمایهٔ تازه: ۲۰ تومان/);
+  assert.match(stockRow, /عواید فروش تخصیص‌یافته: ۰ تومان/);
+  assert.match(stockRow, /کسریِ سرمایهٔ تازه: ۵۰ تومان/);
+  assert.doesNotMatch(markup, /تأمین ترکیبی|purchase-outside-capital-amount/);
 });
 
 test("a marked generated cash settlement points to its stock order, even outside Hami", () => {

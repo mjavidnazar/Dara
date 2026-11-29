@@ -823,7 +823,7 @@ export function TransactionModal({
 
         {form.type === "buy" && mode !== "cash" && mode !== "stock" && (
           <label>
-            <span>این خرید سرمایهٔ تازه است یا ورود مجدد؟ *</span>
+            <span>منبع تأمین مبلغ این خرید چیست؟ *</span>
             <select
               id="transaction-purchase-capital-type"
               required={Boolean(form.purchaseCapitalType)}
@@ -833,11 +833,11 @@ export function TransactionModal({
               {editing?.type === "buy" && !editing.purchaseCapitalType && (
                 <option value="">خرید قدیمیِ بدون برچسب؛ فعلاً سرمایهٔ تازه شمرده می‌شود</option>
               )}
-              <option value="new_capital">سرمایهٔ تازه از بیرون</option>
-              <option value="reinvestment">ورود مجدد از سود / عواید</option>
+              <option value="new_capital">کل مبلغ، سرمایهٔ تازه از بیرون</option>
+              <option value="reinvestment">ورود مجدد؛ محاسبهٔ خودکار عواید فروش</option>
             </select>
             <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
-              همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند؛ فقط ورود مجدد از مخرج درصد بازده حذف می‌شود. خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند.
+              با انتخاب ورود مجدد، عواید فروش‌های ثبت‌شدهٔ قبلیِ دارایی‌ها و سهام در کل سبد تا سقف مبلغ خرید به‌طور خودکار تخصیص می‌یابد؛ عواید شامل اصل سرمایهٔ برگشتی هم هست. کسریِ پوشش‌داده‌نشده سرمایهٔ تازهٔ بیرونی محسوب می‌شود. همهٔ خرید در موجودی و بهای تمام‌شده می‌ماند. برای پرهیز از حدس ترتیب معاملات، فروش‌های همان روز از روز بعد قابل استفاده‌اند. خریدهای قدیمیِ بدون برچسب برای سازگاری همچنان کامل شمرده می‌شوند.
             </small>
           </label>
         )}
@@ -1371,7 +1371,7 @@ export function StockOrderModal({
 
         {form.type === "buy" && (
           <label>
-            <span>این خرید سرمایهٔ تازه است یا ورود مجدد؟ *</span>
+            <span>منبع تأمین مبلغ این خرید چیست؟ *</span>
             <select
               id="stock-purchase-capital-type"
               required={Boolean(form.purchaseCapitalType)}
@@ -1381,11 +1381,11 @@ export function StockOrderModal({
               {order?.type === "buy" && !order.purchaseCapitalType && (
                 <option value="">سفارش قدیمیِ بدون برچسب؛ فعلاً سرمایهٔ تازه شمرده می‌شود</option>
               )}
-              <option value="new_capital">سرمایهٔ تازه از بیرون</option>
-              <option value="reinvestment">ورود مجدد از سود / عواید</option>
+              <option value="new_capital">کل مبلغ، سرمایهٔ تازه از بیرون</option>
+              <option value="reinvestment">ورود مجدد؛ محاسبهٔ خودکار عواید فروش</option>
             </select>
             <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
-              خرید ورود مجدد همچنان به تعداد سهم و بهای تمام‌شده اضافه می‌شود، اما از مخرج بازده سرمایهٔ تازه حذف می‌شود. سفارش‌های قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند.
+              در ورود مجدد، عواید فروش‌های ثبت‌شدهٔ قبلیِ دارایی‌ها و سهام در کل سبد (با احتساب اصل سرمایهٔ برگشتی) خودکار تا سقف مبلغ سفارش تخصیص می‌یابد؛ کسریِ پوشش‌داده‌نشده سرمایهٔ تازه محسوب می‌شود. مبلغ کامل سفارش همچنان در تعداد و بهای تمام‌شده می‌ماند. فروش‌های همان روز از روز بعد قابل استفاده‌اند تا ترتیب نامعلوم حدس زده نشود.
             </small>
           </label>
         )}

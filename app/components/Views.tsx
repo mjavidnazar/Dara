@@ -62,6 +62,7 @@ import {
   CHART_TIME_RANGES,
   ChartTimeRange,
   assetMode,
+  buildPurchaseFundingAllocation,
   filterTimelineByRange,
   getMonthlyCashFlows,
   getRangeStartDate,
@@ -80,6 +81,7 @@ import {
   uid,
   validIsoDate,
 } from "../lib/portfolio";
+import type { PurchaseFundingBreakdown } from "../lib/portfolio";
 import type {
   Asset,
   AssetMetric,
@@ -397,7 +399,7 @@ export function DashboardView({
                 description="خلاصهٔ سهام بورس؛ سه نسبت سود با مخرج‌های جداگانه در میزکار بورس نمایش داده می‌شوند."
                 details={[
                   "محاسبات بر اساس فایل‌های خروجی اکسل کارگزاری یا معاملات دستی انجام می‌شود.",
-                  "درصد سود جاری بر بهای سهام موجود تقسیم می‌شود؛ نسبت سود محقق‌شده و سود کل بر خریدهای سرمایهٔ تازه از بیرون محاسبه می‌شوند. خرید ورود مجدد از سود/عواید در موجودی و بهای تمام‌شده می‌ماند اما از مخرج حذف است؛ خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند. بیشترین بهای سهام هم‌زمان موجود، شاخص جداگانهٔ سرمایهٔ درگیر است.",
+                  "درصد سود جاری بر بهای سهام موجود تقسیم می‌شود؛ مخرج سود محقق‌شده و سود کل فقط سرمایهٔ تازهٔ بیرونیِ خریدهاست. در خریدِ ورود مجدد، عواید فروش‌های ثبت‌شده (شامل اصل سرمایهٔ برگشتی) خودکار تا سقف خرید تخصیص می‌یابد و فقط کسریِ بدون پوشش تازه شمرده می‌شود؛ همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل شمرده می‌شوند. بیشترین بهای سهام هم‌زمان موجود، شاخص جداگانهٔ سرمایهٔ درگیر است.",
                   "سود فروش هر معامله برابر مبلغ خالص فروش منهای بهای میانگین سهم‌های فروخته‌شده است."
                 ]}
               />
@@ -428,7 +430,7 @@ export function DashboardView({
               details={[
                 "کارت‌ها بر اساس بیشترین ارزش روز ریالی مرتب شده‌اند.",
                 "رنگ نوار هر کارت نشان‌دهنده دسته‌بندی اختصاصی آن است.",
-                "درصد سود دارایی غیرنقدی و کارت بورس = سود کل ÷ مجموع خریدهای سرمایهٔ تازه از بیرون؛ خرید ورود مجدد از سود/عواید از این مخرج حذف می‌شود، ولی در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند. بیشترین بهای سهام هم‌زمان موجود شاخص جداگانهٔ سرمایهٔ درگیر است."
+                "درصد سود دارایی غیرنقدی و کارت بورس = سود کل ÷ سرمایهٔ تازهٔ بیرونیِ خریدها. برای خریدِ ورود مجدد، عواید فروش‌های قبلی (با اصل سرمایهٔ برگشتی) خودکار محاسبه می‌شود و فقط بخشِ پوشش‌نیافته سرمایهٔ تازه است؛ تمام خرید در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل شمرده می‌شوند. بیشترین بهای سهام هم‌زمان موجود شاخص جداگانهٔ سرمایهٔ درگیر است."
               ]}
             />
           </div>
@@ -1016,7 +1018,7 @@ export function StocksDashboardView({
 
       <div className="stock-returns-heading">
         <h3>سه نسبت سود بورس</h3>
-        <p>مخرج نسبت‌های ۱ و ۳ مجموع خریدهای سرمایهٔ تازه از بیرون است؛ ورود مجدد از سود/عواید از مخرج کنار می‌رود اما در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری تازه شمرده می‌شوند. اوج بهای سهام هم‌زمان موجود، شاخص جداگانهٔ سرمایهٔ درگیر است؛ مخرج نسبت ۲ بهای سهام فعلی است. این‌ها بازده سالانه نیستند.</p>
+        <p>مخرج نسبت‌های ۱ و ۳، جمع سرمایهٔ تازهٔ بیرونیِ خریدهاست. در خریدِ ورود مجدد، عواید فروش ثبت‌شده (شامل اصل سرمایهٔ برگشتی) به‌طور خودکار و فقط یک‌بار تخصیص می‌یابد؛ بخشِ پوشش‌نیافته تازه شمرده می‌شود و همهٔ خرید در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل شمرده می‌شوند. اوج بهای سهام هم‌زمان موجود شاخص جداگانهٔ سرمایهٔ درگیر است؛ مخرج نسبت ۲ بهای سهام فعلی است. این‌ها بازده سالانه نیستند.</p>
       </div>
       <section className="stock-kpi-grid stock-returns-grid" aria-label="سه نسبت سود بورس">
         <article className="hero-card stock-return-card" data-stock-return="realized">
@@ -1024,8 +1026,8 @@ export function StocksDashboardView({
             <span className="card-label">۱. سود محقق‌شده / سرمایهٔ تازهٔ بیرونی</span>
             <InfoButton
               title="نسبت سود محقق‌شده به سرمایهٔ تازهٔ بیرونی"
-              formula="(سود/زیان فروش سهام + مجامع پرداخت‌شده) ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰"
-              description="خریدهای صریحاً علامت‌خورده به‌عنوان ورود مجدد از سود/عواید از مخرج حذف می‌شوند، اما در موجودی و بهای میانگین می‌مانند. خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند."
+              formula="(سود/زیان فروش سهام + مجامع پرداخت‌شده) ÷ مجموع سهمِ سرمایهٔ تازهٔ بیرونی در خریدها × ۱۰۰"
+              description="در خریدِ ورود مجدد، عواید فروش‌های قبلی (شامل اصل سرمایهٔ برگشتی) خودکار تا سقف مبلغ خرید تخصیص می‌یابد و فقط کسریِ پوشش‌نیافته سرمایهٔ تازهٔ بیرونی است؛ کل خرید در موجودی و بهای میانگین می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل شمرده می‌شوند."
               details={[
                 `سود/زیان فروش‌ها (فروش خالص منهای بهای میانگین سهام فروخته‌شده): ${signedMoney(totalRealizedTrades)}`,
                 `مجامع پرداخت‌شده: ${money(paidDividends)}`,
@@ -1039,7 +1041,7 @@ export function StocksDashboardView({
             {returnCapitalBase > 0 ? percent(realizedReturnPercent) : "—"}
           </h2>
           <p className="card-sub">سود/زیان محقق‌شده: <b>{signedMoney(totalRealizedProfit)}</b></p>
-          <p className="card-sub">مخرج: خریدهای سرمایهٔ تازه از بیرون، {money(returnCapitalBase)}</p>
+          <p className="card-sub">مخرج: سهم سرمایهٔ تازهٔ بیرونی در خریدها، {money(returnCapitalBase)}</p>
           <p className="card-sub">بیشترین پول درگیر بورس (شاخص جداگانه): {money(peakOpenCost)}{peakOpenCostDate ? ` (پایان ${toPersianDate(peakOpenCostDate)})` : ""}</p>
         </article>
 
@@ -1069,8 +1071,8 @@ export function StocksDashboardView({
             <span className="card-label">۳. سود کل / سرمایهٔ تازهٔ بیرونی</span>
             <InfoButton
               title="نسبت سود کل به سرمایهٔ تازهٔ بیرونی"
-              formula="(سود/زیان فروش‌ها + مجامع پرداخت‌شده + سود/زیان سهام موجود + مجامع در انتظار) ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰"
-              description="جمع سود محقق‌شده و محقق‌نشده بر خریدهای سرمایهٔ تازه تقسیم می‌شود. خرید ورود مجدد از سود/عواید از مخرج حذف است، اما در موجودی و بهای تمام‌شده باقی می‌ماند."
+              formula="(سود/زیان فروش‌ها + مجامع پرداخت‌شده + سود/زیان سهام موجود + مجامع در انتظار) ÷ مجموع سهمِ سرمایهٔ تازهٔ بیرونی در خریدها × ۱۰۰"
+              description="جمع سود محقق‌شده و محقق‌نشده بر سرمایهٔ تازهٔ بیرونیِ خریدها تقسیم می‌شود. در خریدِ ورود مجدد، عواید فروش‌های ثبت‌شده (با احتساب اصل سرمایهٔ برگشتی) خودکار تخصیص می‌یابد و فقط مبلغِ بدون پوشش سرمایهٔ تازه است؛ همهٔ خرید در موجودی و بهای تمام‌شده باقی می‌ماند."
               details={[
                 `سود محقق‌شده: ${signedMoney(totalRealizedProfit)}`,
                 `سود محقق‌نشده (تغییر قیمت سهام موجود + مجامع در انتظار): ${signedMoney(totalUnrealizedProfit)}`,
@@ -1084,7 +1086,7 @@ export function StocksDashboardView({
             {returnCapitalBase > 0 ? percent(toDateReturnPercent) : "—"}
           </h2>
           <p className="card-sub">سود/زیان کل (محقق‌شده + محقق‌نشده): <b>{signedMoney(toDateProfit)}</b></p>
-          <p className="card-sub">مخرج: خریدهای سرمایهٔ تازه از بیرون، {money(returnCapitalBase)}</p>
+          <p className="card-sub">مخرج: سهم سرمایهٔ تازهٔ بیرونی در خریدها، {money(returnCapitalBase)}</p>
           <p className="card-sub">بیشترین پول درگیر بورس (شاخص جداگانه): {money(peakOpenCost)}{peakOpenCostDate ? ` (پایان ${toPersianDate(peakOpenCostDate)})` : ""}</p>
         </article>
       </section>
@@ -1097,7 +1099,7 @@ export function StocksDashboardView({
               <h3 style={{ margin: 0 }}>سبد سهام فعال (دارایی‌های موجود)</h3>
               <InfoButton
                 title="جدول سبد سهام فعال"
-                formula="میانگین خرید = بهای خرید سهام موجود ÷ تعداد سهم موجود | ارزش روز = تعداد × قیمت روز | سود جاری = ارزش روز - بهای سهام موجود | بازدهی کل نماد = (سود جاری + سود مجمع + سود معاملات گذشته) ÷ مجموع خریدهای سرمایهٔ تازهٔ نماد × ۱۰۰؛ ورود مجدد از سود/عواید از مخرج حذف است"
+                formula="میانگین خرید = بهای خرید سهام موجود ÷ تعداد سهم موجود | ارزش روز = تعداد × قیمت روز | سود جاری = ارزش روز - بهای سهام موجود | بازدهی کل نماد = (سود جاری + سود مجمع + سود معاملات گذشته) ÷ مجموع سهم سرمایهٔ تازهٔ بیرونی در خریدهای نماد × ۱۰۰"
                 description="فهرست کامل نمادهای موجود در پورتفو به همراه جزییات خرید، سود جاری و بازدهی."
                 details={[
                   "میانگین خرید به صورت میانگین موزون با هر خرید جدید بازنگری می‌شود.",
@@ -1253,7 +1255,7 @@ export function StocksDashboardView({
                     <td>
                       <span
                         className={`pill-badge ${item.returnCapitalBase > 0 ? item.profitPercent >= 0 ? "positive" : "negative" : "neutral"}`}
-                        title={`مبنای بازده: خریدهای سرمایهٔ تازه از بیرون (${money(item.returnCapitalBase)})؛ ورود مجدد از مخرج حذف است`}
+                        title={`مبنای بازده: سرمایهٔ تازهٔ بیرونیِ خریدها (${money(item.returnCapitalBase)})؛ عواید فروشِ قبلی در خریدهای ورود مجدد خودکار تخصیص یافته است`}
                       >
                         {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                       </span>
@@ -1355,10 +1357,10 @@ export function StocksDashboardView({
                 <h3 style={{ margin: 0 }}>نمادهای بسته‌شده (فروخته‌شده)</h3>
                 <InfoButton
                   title="جدول نمادهای بسته‌شده (فروخته‌شده)"
-                  formula="سود محقق‌شده = سود/زیان هر فروش بر پایهٔ بهای میانگین | سود نهایی = سود معاملات + سود مجمع | بازدهی = سود نهایی ÷ مجموع خریدهای سرمایهٔ تازهٔ نماد × ۱۰۰؛ خرید ورود مجدد از مخرج حذف است"
+                  formula="سود محقق‌شده = سود/زیان هر فروش بر پایهٔ بهای میانگین | سود نهایی = سود معاملات + سود مجمع | بازدهی = سود نهایی ÷ مجموع سهم سرمایهٔ تازهٔ بیرونی در خریدهای نماد × ۱۰۰"
                   description="کارنامه و بازدهی قطعی سهامی که به طور کامل فروخته شده و از سبد خارج گردیده‌اند."
                   details={[
-                    "همهٔ خریدها در موجودی و بهای میانگین اثر دارند؛ فقط خریدهای صریحاً ورود مجدد از سود/عواید از مخرج بازده حذف می‌شوند. خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند.",
+                    "همهٔ خریدها در موجودی و بهای میانگین اثر دارند. در خریدِ ورود مجدد، عواید فروش ثبت‌شده (شامل اصل سرمایهٔ برگشتی) خودکار تخصیص می‌یابد و فقط کسریِ بدون پوشش در مخرج بازده به‌عنوان سرمایهٔ تازه می‌آید. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل سرمایهٔ تازه شمرده می‌شوند.",
                     "مجموع فروش‌ها: تمام دریافتی حاصل از فروش‌های این نماد.",
                     "سود نهایی: مجموع سود قطعی معاملات به‌علاوه هرگونه سود مجمع تصویب‌شده برای این نماد.",
                     "با دکمه سوابق می‌توانید تاریخچه سفارش‌های گذشته را مرور کنید."
@@ -2119,8 +2121,8 @@ export function AssetsView({
                       mode === "cash"
                         ? "مانده ریالی = مجموع واریزها + سودهای ماهانه + حاصل فروش سهام - خریدهای سهام - برداشت‌ها | سود کل = مجموع سودهای واریزی ماهانه"
                         : isBourse
-                        ? "سود کل بورس = سود/زیان فروش سهام + سود قیمتی سهام موجود + مجامع پرداخت‌شده و در انتظار | درصد این کارت = سود کل ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰؛ خرید ورود مجدد از مخرج حذف است و اوج بهای سهام موجود شاخص جداگانهٔ سرمایهٔ درگیر است"
-                        : "ارزش روز = موجودی × قیمت روز | سود کل = سود/زیان فروش‌های گذشته + ارزش روز موجودی − بهای تمام‌شدهٔ موجودی | درصد سود = سود کل ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰؛ ورود مجدد از مخرج حذف می‌شود، اما در موجودی و بهای تمام‌شده می‌ماند"
+                        ? "سود کل بورس = سود/زیان فروش سهام + سود قیمتی سهام موجود + مجامع پرداخت‌شده و در انتظار | درصد این کارت = سود کل ÷ سرمایهٔ تازهٔ بیرونیِ خریدها × ۱۰۰؛ در ورود مجدد، عواید فروشِ ثبت‌شده شامل اصل سرمایهٔ برگشتی است و خودکار از مبلغ خرید کسر می‌شود؛ اوج بهای سهام موجود شاخص جداگانهٔ سرمایهٔ درگیر است"
+                        : "ارزش روز = موجودی × قیمت روز | سود کل = سود/زیان فروش‌های گذشته + ارزش روز موجودی − بهای تمام‌شدهٔ موجودی | درصد سود = سود کل ÷ سرمایهٔ تازهٔ بیرونیِ خریدها × ۱۰۰؛ در ورود مجدد، عواید فروشِ ثبت‌شده (شامل اصل سرمایهٔ برگشتی) خودکار تخصیص می‌یابد و کسریِ خرید سرمایهٔ تازه است؛ همهٔ خرید در موجودی و بهای تمام‌شده می‌ماند"
                     }
                     description={
                       mode === "cash"
@@ -2139,13 +2141,13 @@ export function AssetsView({
                         : isBourse
                         ? [
                             `ارزش سهام فعال: ${money(item.marketValue)}.`,
-                            `مخرج این درصد، خریدهای سرمایهٔ تازه از بیرون است: ${money(stockSummary.returnCapitalBase)}؛ ورود مجدد از سود/عواید از آن حذف شده است.`,
+                            `مخرج این درصد، سرمایهٔ تازهٔ بیرونیِ خریدهاست: ${money(stockSummary.returnCapitalBase)}؛ عواید فروشِ ثبت‌شده در ورود مجدد خودکار تخصیص می‌یابد و فقط کسریِ بدون پوشش تازه شمرده می‌شود.`,
                             `مجموع خریدهای تاریخی: ${money(stockSummary.purchases)}. بیشترین بهای سهام موجود: ${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? ` در پایان ${toPersianDate(stockSummary.peakOpenCostDate)}` : ""} و فقط شاخص جداگانهٔ سرمایهٔ درگیر است.`,
                             "خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند؛ این نسبت بازده سالانه نیست."
                           ]
                         : [
                             `موجودی فعلی: ${nf.format(item.quantity)} ${item.asset.unit || "واحد"} حاصل تفریق تمام فروش‌ها از خریدهاست.`,
-                            `مجموع خریدهای ثبت‌شده: ${money(item.totalGrossBuys)}؛ مخرج بازده با کنارگذاشتن خریدهای ورود مجدد: ${money(item.returnCapitalBase)}.`,
+                            `مجموع خریدهای ثبت‌شده: ${money(item.totalGrossBuys)}؛ سهمِ سرمایهٔ تازهٔ بیرونی در مخرج بازده: ${money(item.returnCapitalBase)}.`,
                             `میانگین بهای خرید موجودی فعلی: ${money(item.averageCost)} به ازای هر واحد است.`,
                             `قیمت روز بازار: ${money(item.asset.currentPrice)} ثبت شده است.`,
                             `ارزش ریالی روز: ${money(item.marketValue)} است.`
@@ -2158,10 +2160,10 @@ export function AssetsView({
                     className={`pill-badge ${!returnIsDefined ? "neutral" : displayedPercent >= 0 ? "positive" : "negative"}`}
                     title={mode === "cash" ? undefined : isBourse
                       ? returnIsDefined
-                        ? `سود کل بورس نسبت به خریدهای سرمایهٔ تازه از بیرون (${money(stockSummary.returnCapitalBase)})؛ ورود مجدد از سود/عواید از مخرج حذف است. بیشترین بهای سهام هم‌زمان موجود ${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? ` (پایان ${toPersianDate(stockSummary.peakOpenCostDate)})` : ""}، شاخص جداگانهٔ سرمایهٔ درگیر است.`
+                        ? `سود کل بورس نسبت به سرمایهٔ تازهٔ بیرونی در خریدها (${money(stockSummary.returnCapitalBase)})؛ عواید فروشِ ثبت‌شده در ورود مجدد به‌طور خودکار از مبلغ خرید کسر شده است. بیشترین بهای سهام هم‌زمان موجود ${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? ` (پایان ${toPersianDate(stockSummary.peakOpenCostDate)})` : ""}، شاخص جداگانهٔ سرمایهٔ درگیر است.`
                         : "بدون خرید سرمایهٔ تازه از بیرون، درصد سود کل بورس مخرجی برای محاسبه ندارد."
                       : returnIsDefined
-                        ? `سود کل نسبت به خریدهای سرمایهٔ تازهٔ بیرونی (${money(item.returnCapitalBase)})؛ ورود مجدد از مخرج حذف است`
+                        ? `سود کل نسبت به سرمایهٔ تازهٔ بیرونیِ خریدها (${money(item.returnCapitalBase)})؛ عواید فروشِ قبلی به‌طور خودکار در خریدهای ورود مجدد محاسبه شده است`
                         : "بدون خرید سرمایهٔ تازه از بیرون، درصد سود مخرجی برای محاسبه ندارد."}
                   >
                     {returnIsDefined ? percent(displayedPercent) : "—"}
@@ -2316,6 +2318,17 @@ function transactionIssueDetail(issue: TransactionReview["issues"][number]) {
   return issue.detail;
 }
 
+function purchaseFundingDescription(
+  purchase: { totalPrice: number; purchaseCapitalType?: Transaction["purchaseCapitalType"] },
+  funding?: PurchaseFundingBreakdown,
+) {
+  if (purchase.purchaseCapitalType === "new_capital") {
+    return `سرمایهٔ تازه از بیرون: ${money(purchase.totalPrice)}`;
+  }
+  if (purchase.purchaseCapitalType !== "reinvestment" || !funding) return "";
+  return `ورود مجدد · عواید فروش تخصیص‌یافته: ${money(funding.reinvestedSaleProceeds)} · کسریِ سرمایهٔ تازه: ${money(funding.outsideCapital)}`;
+}
+
 export function TransactionsView({
   data,
   capitalReport,
@@ -2358,6 +2371,10 @@ export function TransactionsView({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [reviewFilter, setReviewFilter] = useState<"all" | "errors" | "attention">("all");
   const reviewIndex = useMemo(() => indexTransactionReviews(capitalReport), [capitalReport]);
+  const purchaseFundingMap = useMemo(
+    () => buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, todayIso()).byPurchase,
+    [data.assets, data.transactions, data.stockOrders]
+  );
   const duplicateTransactionIds = useMemo(() => {
     const seen = new Set<string>();
     const duplicates = new Set<string>();
@@ -2421,6 +2438,11 @@ export function TransactionsView({
           ? "صندوق کیان"
           : "صندوق حامی (مبدا/مقصد معامله)";
       const commissionText = order.commission ? ` · کارمزد: ${money(order.commission)}` : "";
+      const fundingDescription = order.type === "buy"
+        ? purchaseFundingDescription(order, purchaseFundingMap.get(order)) : "";
+      const orderNotes = order.notes
+        ? `${order.notes}${commissionText} [تسویه با ${sourceName}]`
+        : `${order.type === "buy" ? "خرید" : "فروش"} ${nf.format(order.quantity)} سهم ${order.symbol}${commissionText} [تسویه با ${sourceName}]`;
       return {
         id: `stock-${order.id}`,
         orderKey: ledgerRowKey("stockOrder", order.id),
@@ -2435,9 +2457,7 @@ export function TransactionsView({
         unitPrice: order.unitPrice,
         totalPrice: order.totalPrice,
         commission: order.commission,
-        notes: order.notes
-          ? `${order.notes}${commissionText} [تسویه با ${sourceName}]`
-          : `${order.type === "buy" ? "خرید" : "فروش"} ${nf.format(order.quantity)} سهم ${order.symbol}${commissionText} [تسویه با ${sourceName}]`,
+        notes: [orderNotes, fundingDescription].filter(Boolean).join(" · "),
         stockOrder: order,
         review: reviewIndex.stockOrders.get(order.id),
       };
@@ -2456,6 +2476,8 @@ export function TransactionsView({
         : undefined;
       const linkedOrder = linkedOrderId
         ? data.stockOrders?.find((order) => order.id === linkedOrderId) : undefined;
+      const fundingDescription = tx.type === "buy"
+        ? purchaseFundingDescription(tx, purchaseFundingMap.get(tx)) : "";
 
       return {
         id: tx.id,
@@ -2469,7 +2491,7 @@ export function TransactionsView({
         unit: asset?.unit || "تومان",
         unitPrice: tx.unitPrice,
         totalPrice: tx.totalPrice,
-        notes: describeTransactionNote(data, tx),
+        notes: [describeTransactionNote(data, tx), fundingDescription].filter(Boolean).join(" · "),
         attachmentIds: tx.attachmentIds,
         rawTx: tx,
         stockOrder: linkedOrder,
@@ -2478,7 +2500,7 @@ export function TransactionsView({
     });
 
     return [...stockRows, ...txRows];
-  }, [data, bourseAsset, reviewIndex]);
+  }, [data, bourseAsset, reviewIndex, purchaseFundingMap]);
 
   const reviewCounts = useMemo(() => allRows.reduce((counts, row) => {
     if (row.review?.severity === "error") counts.errors += 1;
@@ -4196,7 +4218,7 @@ function AssetPerformanceDetailRow({
                     <b>{money(item.returnCapitalBase)}</b>
                   </div>
                   <small style={{ display: "block", fontSize: "10px", color: "var(--muted)", marginTop: "2px" }}>
-                    ورود مجدد از سود/عواید از این مخرج حذف است؛ همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند. خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند.
+                    در خریدِ ورود مجدد، عواید فروشِ ثبت‌شده (شامل اصل سرمایهٔ برگشتی) خودکار محاسبه می‌شود و فقط کسریِ بدون پوشش در مخرج سرمایهٔ تازه است؛ همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل سرمایهٔ تازه شمرده می‌شوند.
                   </small>
                 </div>
               )}
@@ -4962,7 +4984,7 @@ export function ReportsView({
             <h3 style={{ margin: 0 }}>رتبه‌بندی عملکرد تمام دارایی‌ها</h3>
             <InfoButton
               title="جدول رتبه‌بندی عملکرد تمام دارایی‌ها"
-              formula="سهم از پورتفو = (ارزش مثبت دارایی ÷ مجموع دارایی‌های مثبت) × ۱۰۰؛ ماندهٔ منفی از خالص ارزش کسر می‌شود | درصد سود دارایی غیرنقدی و بورس = سود کل ÷ مجموع خریدهای سرمایهٔ تازهٔ بیرونی؛ خرید ورود مجدد از سود/عواید از مخرج حذف می‌شود، اما در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند. حساب نقدی مبنای جداگانه دارد؛ این نسبت‌ها بازده سالانه نیستند."
+              formula="سهم از پورتفو = (ارزش مثبت دارایی ÷ مجموع دارایی‌های مثبت) × ۱۰۰؛ ماندهٔ منفی از خالص ارزش کسر می‌شود | درصد سود دارایی غیرنقدی و بورس = سود کل ÷ سرمایهٔ تازهٔ بیرونیِ خریدها؛ در ورود مجدد، عواید فروشِ ثبت‌شده (شامل اصل سرمایهٔ برگشتی) خودکار تا سقف مبلغ خرید تخصیص می‌یابد و فقط کسریِ بدون پوشش تازه شمرده می‌شود، اما همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند. خریدهای قدیمیِ بدون برچسب برای سازگاری کامل شمرده می‌شوند. حساب نقدی مبنای جداگانه دارد؛ این نسبت‌ها بازده سالانه نیستند."
               description="مقایسه عملکرد و بازدهی تمام دارایی‌ها به تفکیک بهای تمام‌شده، ارزش روز، سود تحقق‌یافته و جاری."
               details={[
                 "بهای تمام‌شده (Cost Basis): کل مبلغ پرداخت‌شده برای خرید سهم یا دارایی موجود.",

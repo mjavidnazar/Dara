@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeCapital } from "./capitalReport";
 import { removeTransaction, upsertTransaction } from "./transactionLinks";
-import { emptyData, getMonthlyCashFlows, metricsAt, migrateKianStockData, portfolioTimeline, stockMetrics, syncStockCashTransfers, transactionLabel } from "./portfolio";
+import { buildPurchaseFundingAllocation, emptyData, getMonthlyCashFlows, metricsAt, migrateKianStockData, portfolioTimeline, stockMetrics, syncStockCashTransfers, transactionLabel } from "./portfolio";
 import type { Asset, PortfolioData, StockOrder, Transaction } from "./types";
 
 const asOf = "2026-11-11";
@@ -20,8 +20,9 @@ function tx(id: string, assetId: string, type: "buy" | "sell", amount: number, o
   };
 }
 function evaluate(d: PortfolioData) {
-  const metrics = metricsAt(d.assets, d.transactions, d.prices);
-  const stocks = stockMetrics(d.stockOrders, d.stockPrices, d.stockDividends);
+  const funding = buildPurchaseFundingAllocation(d.assets, d.transactions, d.stockOrders, asOf).byPurchase;
+  const metrics = metricsAt(d.assets, d.transactions, d.prices, asOf, funding);
+  const stocks = stockMetrics(d.stockOrders, d.stockPrices, d.stockDividends, funding);
   const currentValue = metrics.filter((item) => item.asset.name !== "بورس")
     .reduce((sum, item) => sum + item.marketValue, 0) + stocks.reduce((sum, item) => sum + item.value, 0);
   const profit = metrics.filter((item) => item.asset.name !== "بورس")
@@ -381,6 +382,20 @@ test("nonfinite asset rates and copy balances cannot poison portfolio totals", (
   assert.ok(report.issues.some((issue) => issue.id === "fixed-rate-fixed" && issue.target.type === "asset"));
   assert.ok(report.issues.some((issue) => issue.id === "copy-balance-copy" && issue.target.type === "price"));
   assert.equal(report.isReliable, false);
+});
+
+test("automatic reinvestment purchases no longer require a manually entered split in the capital audit", () => {
+  const reinvestTx = tx("reinvest-buy", gold.id, "buy", 100, {
+    quantity: 1, unitPrice: 100, totalPrice: 100, kind: "trade", purchaseCapitalType: "reinvestment",
+  });
+  const reinvestOrder: StockOrder = {
+    id: "reinvest-order", symbol: "آزمایش", type: "buy", quantity: 1, unitPrice: 100,
+    totalPrice: 100, date: asOf, purchaseCapitalType: "reinvestment",
+  };
+  const report = evaluate(data([bank, gold, bourse], [reinvestTx], [reinvestOrder]));
+  assert.ok(!report.issues.some((issue) =>
+    issue.id.startsWith("purchase-split-") || issue.id.startsWith("order-purchase-split-"),
+  ));
 });
 
 test("different same-day quotes are accepted; invalid prices and dates still need correction", () => {

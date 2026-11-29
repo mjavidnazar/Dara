@@ -1,11 +1,18 @@
 "use client";
 
-import type { PortfolioData } from "./types";
+import type { PortfolioData, PurchaseCapitalType } from "./types";
 import { sanitizeTransactionDayOrder } from "./transactionDayOrder";
 
 const LOCAL_STORAGE_KEY = "dara_portfolio_state_v4";
 
 let memoryCache: PortfolioData | null = null;
+
+function sanitizePurchaseCapitalType(value: unknown): PurchaseCapitalType | undefined {
+  if (value === "new_capital" || value === "reinvestment") return value;
+  // Normalize the short-lived mixed-input preview to the automatic reinvestment rule.
+  if (value === "mixed") return "reinvestment";
+  return undefined;
+}
 
 function hasLocalStorage(): boolean {
   try {
@@ -39,18 +46,24 @@ export function sanitizePortfolioData(data: unknown): PortfolioData | null {
     transactions: Array.isArray(raw.transactions)
       ? raw.transactions
           .filter((tx: any) => tx && typeof tx === "object")
-          .map((tx: any, idx: number) => ({
-            ...tx,
-            id: String(tx.id || `tx-${idx}`),
-            assetId: String(tx.assetId || ""),
-            type: tx.type === "sell" ? "sell" : "buy",
-            quantity: Number(tx.quantity) || 0,
-            unitPrice: Number(tx.unitPrice) || 0,
-            totalPrice: Number(tx.totalPrice) || 0,
-            createdAt: tx.createdAt || tx.date || new Date().toISOString(),
-            date: tx.date || new Date().toISOString().slice(0, 10),
-            attachmentIds: Array.isArray(tx.attachmentIds) ? tx.attachmentIds : [],
-          }))
+          .map((tx: any, idx: number) => {
+            const { purchaseCapitalType: rawPurchaseCapitalType, ...fields } = tx;
+            delete fields.purchaseOutsideCapitalAmount;
+            const purchaseCapitalType = sanitizePurchaseCapitalType(rawPurchaseCapitalType);
+            return {
+              ...fields,
+              id: String(tx.id || `tx-${idx}`),
+              assetId: String(tx.assetId || ""),
+              type: tx.type === "sell" ? "sell" : "buy",
+              ...(purchaseCapitalType ? { purchaseCapitalType } : {}),
+              quantity: Number(tx.quantity) || 0,
+              unitPrice: Number(tx.unitPrice) || 0,
+              totalPrice: Number(tx.totalPrice) || 0,
+              createdAt: tx.createdAt || tx.date || new Date().toISOString(),
+              date: tx.date || new Date().toISOString().slice(0, 10),
+              attachmentIds: Array.isArray(tx.attachmentIds) ? tx.attachmentIds : [],
+            };
+          })
       : [],
     // Quote order is significant: the last entry/edit for a given date wins.
     // Do not sort or deduplicate when loading a local state or JSON backup.
@@ -69,17 +82,23 @@ export function sanitizePortfolioData(data: unknown): PortfolioData | null {
     stockOrders: Array.isArray(raw.stockOrders)
       ? raw.stockOrders
           .filter((o: any) => o && typeof o === "object")
-          .map((o: any) => ({
-            ...o,
-            symbol: String(o.symbol || ""),
-            // An absent time is unknown, not a midnight trade. Reordering never fabricates one.
-            time: typeof o.time === "string" && o.time.trim() ? o.time : undefined,
-            quantity: Number(o.quantity) || 0,
-            unitPrice: Number(o.unitPrice) || 0,
-            totalPrice: Number(o.totalPrice) || 0,
-            date: String(o.date || ""),
-            type: o.type === "sell" ? "sell" : "buy",
-          }))
+          .map((o: any) => {
+            const { purchaseCapitalType: rawPurchaseCapitalType, ...fields } = o;
+            delete fields.purchaseOutsideCapitalAmount;
+            const purchaseCapitalType = sanitizePurchaseCapitalType(rawPurchaseCapitalType);
+            return {
+              ...fields,
+              symbol: String(o.symbol || ""),
+              // An absent time is unknown, not a midnight trade. Reordering never fabricates one.
+              time: typeof o.time === "string" && o.time.trim() ? o.time : undefined,
+              quantity: Number(o.quantity) || 0,
+              unitPrice: Number(o.unitPrice) || 0,
+              totalPrice: Number(o.totalPrice) || 0,
+              date: String(o.date || ""),
+              type: o.type === "sell" ? "sell" : "buy",
+              ...(purchaseCapitalType ? { purchaseCapitalType } : {}),
+            };
+          })
       : [],
     stockPrices: Array.isArray(raw.stockPrices)
       ? raw.stockPrices

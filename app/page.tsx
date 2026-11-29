@@ -47,6 +47,7 @@ import {
 import { loadData, saveData } from "./lib/db";
 import {
   assetMode,
+  buildPurchaseFundingAllocation,
   calculateBourseSummary,
   emptyData,
   hasValidStockOrder,
@@ -334,10 +335,16 @@ export default function App() {
     window.setTimeout(() => setToast(null), 3500);
   };
 
+  // Allocate all recorded asset and stock sale proceeds once across the portfolio.
+  const purchaseFundingAllocation = useMemo(
+    () => buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, todayIso()).byPurchase,
+    [data.assets, data.transactions, data.stockOrders]
+  );
+
   // Portfolio calculations
   const rawMetrics = useMemo(
-    () => metricsAt(data.assets, data.transactions, data.prices),
-    [data.assets, data.transactions, data.prices]
+    () => metricsAt(data.assets, data.transactions, data.prices, undefined, purchaseFundingAllocation),
+    [data.assets, data.transactions, data.prices, purchaseFundingAllocation]
   );
 
   const currentOrders = useMemo(
@@ -348,9 +355,10 @@ export default function App() {
     () => stockMetrics(
       currentOrders,
       data.stockPrices.filter((price) => price.date <= todayIso()),
-      data.stockDividends.filter((dividend) => dividend.date <= todayIso())
+      data.stockDividends.filter((dividend) => dividend.date <= todayIso()),
+      purchaseFundingAllocation
     ),
-    [currentOrders, data.stockPrices, data.stockDividends]
+    [currentOrders, data.stockPrices, data.stockDividends, purchaseFundingAllocation]
   );
 
   const stockSummary = useMemo(
@@ -360,9 +368,10 @@ export default function App() {
         currentOrders,
         data.assets,
         data.transactions,
-        data.prices
+        data.prices,
+        purchaseFundingAllocation
       ),
-    [stockData, currentOrders, data.assets, data.transactions, data.prices]
+    [stockData, currentOrders, data.assets, data.transactions, data.prices, purchaseFundingAllocation]
   );
 
   // Replace Bourse asset in presentation metrics with live stock portfolio values

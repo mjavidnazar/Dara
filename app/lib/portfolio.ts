@@ -5,6 +5,7 @@ import type {
   BourseSummary,
   PortfolioData,
   PriceHistory,
+  PurchaseCapitalType,
   StockDividend,
   StockOrder,
   StockPrice,
@@ -31,6 +32,98 @@ export function safeNumber(value: unknown): number {
     .replace(/[^\d.-]/g, "");
   const parsed = Number(str);
   return Number.isNaN(parsed) || !Number.isFinite(parsed) ? 0 : parsed;
+}
+
+export interface PurchaseFundingBreakdown {
+  /** Whole prior sale proceeds (including returned principal) assigned to this buy. */
+  reinvestedSaleProceeds: number;
+  /** The uncovered part of a reinvestment buy, counted as new outside capital. */
+  outsideCapital: number;
+}
+
+export interface PurchaseFundingAllocation<T> {
+  byPurchase: Map<T, PurchaseFundingBreakdown>;
+  unusedSaleProceeds: number;
+}
+
+type PurchaseFundingEvent = {
+  date: string;
+  type: "buy" | "sell";
+  totalPrice: number;
+  purchaseCapitalType?: PurchaseCapitalType;
+};
+
+export type PurchaseFundingMap = ReadonlyMap<Transaction | StockOrder, PurchaseFundingBreakdown>;
+
+/**
+ * Match the portfolio's prior sale receipts to purchases marked as reinvestment.
+ * The sale's full net proceeds (not only realized profit) enter one shared pool
+ * and can be consumed only once. Buys and sells on the same date are unordered:
+ * that day's sales become available on the following date, while same-day
+ * reinvestment buys share any earlier proceeds proportionally.
+ */
+export function allocateSaleProceedsToReinvestments<T extends PurchaseFundingEvent>(
+  events: readonly T[]
+): PurchaseFundingAllocation<T> {
+  const byDate = new Map<string, T[]>();
+  for (const event of events) {
+    if (!validIsoDate(event.date)) continue;
+    const dayEvents = byDate.get(event.date);
+    if (dayEvents) dayEvents.push(event);
+    else byDate.set(event.date, [event]);
+  }
+
+  const byPurchase = new Map<T, PurchaseFundingBreakdown>();
+  let availableSaleProceeds = 0;
+  for (const date of [...byDate.keys()].sort()) {
+    const dayEvents = byDate.get(date) || [];
+    const reinvestmentBuys = dayEvents.filter((event) =>
+      event.type === "buy" && event.purchaseCapitalType === "reinvestment"
+    );
+    const reinvestmentDemand = reinvestmentBuys.reduce(
+      (sum, event) => sum + Math.max(0, safeNumber(event.totalPrice)), 0
+    );
+    const coveredDemand = Math.min(reinvestmentDemand, availableSaleProceeds);
+
+    for (const event of dayEvents) {
+      if (event.type !== "buy") continue;
+      const total = Math.max(0, safeNumber(event.totalPrice));
+      const reinvestedSaleProceeds = event.purchaseCapitalType === "reinvestment" && reinvestmentDemand > 0
+        ? coveredDemand * (total / reinvestmentDemand) : 0;
+      byPurchase.set(event, {
+        reinvestedSaleProceeds,
+        outsideCapital: total - reinvestedSaleProceeds,
+      });
+    }
+    availableSaleProceeds -= coveredDemand;
+
+    // Add receipts only after allocating this date's buys; no intraday order is inferred.
+    for (const event of dayEvents) {
+      if (event.type === "sell") availableSaleProceeds += Math.max(0, safeNumber(event.totalPrice));
+    }
+  }
+  return { byPurchase, unusedSaleProceeds: availableSaleProceeds };
+}
+
+/** Build one global allocation shared by asset transactions and stock orders. */
+export function buildPurchaseFundingAllocation(
+  assets: readonly Asset[] = [],
+  transactions: readonly Transaction[] = [],
+  stockOrders: readonly StockOrder[] = [],
+  asOf = todayIso(),
+): PurchaseFundingAllocation<Transaction | StockOrder> {
+  const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  const eligibleTransactions = transactions.filter((tx) => {
+    const asset = assetsById.get(tx.assetId);
+    const isInvestmentTrade = tx.kind === undefined || tx.kind === "trade";
+    return Boolean(asset && !isCashAccount(asset) && isInvestmentTrade &&
+      validIsoDate(tx.date) && tx.date <= asOf && hasValidTradeAmounts(tx));
+  });
+  const eligibleOrders = stockOrders.filter((order) =>
+    validIsoDate(order.date) && order.date <= asOf && hasValidStockOrder(order) &&
+    normalizeSymbol(order.symbol) !== "کیان" && !order.symbol?.includes("کیان")
+  );
+  return allocateSaleProceedsToReinvestments([...eligibleTransactions, ...eligibleOrders]);
 }
 
 export const money = (value: number) => `${nf.format(Math.round(safeNumber(value)))} تومان`;
@@ -208,8 +301,11 @@ export function metricsAt(
   transactions: Transaction[] = [],
   prices: PriceHistory[] = [],
   until?: string,
+  fundingAllocation?: PurchaseFundingMap,
 ): AssetMetric[] {
   const asOf = until ?? todayIso();
+  const fundingByPurchase = fundingAllocation ??
+    buildPurchaseFundingAllocation(assets, transactions, [], asOf).byPurchase;
   return assets.map((asset) => {
     const mode = assetMode(asset);
     let quantity = 0;
@@ -225,7 +321,6 @@ export function metricsAt(
     const list = transactions
       .filter((t) => t.assetId === asset.id && validIsoDate(t.date) && t.date <= asOf && hasValidTradeAmounts(t))
       .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.createdAt || "").localeCompare(b.createdAt || ""));
-
     for (const tx of list) {
       const q = safeNumber(tx.quantity);
       const total = safeNumber(tx.totalPrice);
@@ -234,7 +329,7 @@ export function metricsAt(
         costBasis += total;
         runningCashFlow += total;
         totalGrossBuys += total;
-        if (tx.purchaseCapitalType !== "reinvestment") newCapitalBuys += total;
+        newCapitalBuys += fundingByPurchase.get(tx)?.outsideCapital ?? total;
         totalBuyQty += q;
         if (runningCashFlow > peakCapital) {
           peakCapital = runningCashFlow;
@@ -341,9 +436,10 @@ export function metricsAt(
       totalProfit = realizedProfit + unrealizedProfit;
     }
 
-    // Reinvestment still changes holdings and weighted cost, but it does not
-    // add outside capital a second time. Old unmarked purchases remain included
-    // so v1.0.7 data keeps its previous result. Cash accounts keep their own basis.
+    // All purchases change holdings and weighted cost. Only the fresh outside
+    // portion enters the return denominator; reinvested/internal funds do not.
+    // Old unmarked purchases remain included for backup compatibility. Cash
+    // accounts keep their own basis.
     const returnCapitalBase = mode === "cash"
       ? costBasis > 0 ? costBasis : totalProfit > 0 ? totalProfit : 0
       : newCapitalBuys;
@@ -403,7 +499,8 @@ export function metricsAt(
 export function stockMetrics(
   orders: StockOrder[] = [],
   prices: StockPrice[] = [],
-  dividends: StockDividend[] = []
+  dividends: StockDividend[] = [],
+  fundingAllocation?: PurchaseFundingMap,
 ): StockSymbolMetric[] {
   const asOf = todayIso();
   const safeOrders = (orders || []).filter(
@@ -418,6 +515,8 @@ export function stockMetrics(
     (d) => validIsoDate(d.date) && d.date <= asOf && Number.isFinite(d.amount) && d.amount > 0 &&
       normalizeSymbol(d.symbol) !== "کیان" && !d.symbol?.includes("کیان")
   );
+  const fundingByPurchase = fundingAllocation ??
+    buildPurchaseFundingAllocation([], [], safeOrders, asOf).byPurchase;
 
   const symbols = Array.from(new Set(safeOrders.map((order) => normalizeSymbol(order.symbol)))).filter(Boolean);
 
@@ -442,7 +541,7 @@ export function stockMetrics(
         quantity += q;
         cost += total;
         purchases += total;
-        if (order.purchaseCapitalType !== "reinvestment") newCapitalPurchases += total;
+        newCapitalPurchases += fundingByPurchase.get(order)?.outsideCapital ?? total;
         runningCashFlow += total;
         if (runningCashFlow > peakCapital) {
           peakCapital = runningCashFlow;
@@ -565,7 +664,8 @@ export function calculateBourseSummary(
   orders: StockOrder[] = [],
   assets: Asset[] = [],
   transactions: Transaction[] = [],
-  prices: PriceHistory[] = []
+  prices: PriceHistory[] = [],
+  fundingAllocation?: PurchaseFundingMap,
 ): BourseSummary {
   const currentStocks = stockData.filter((item) => item.quantity > 0);
   const currentValue = currentStocks.reduce((sum, item) => sum + item.value, 0);
@@ -580,9 +680,11 @@ export function calculateBourseSummary(
   const purchases = validOrders
     .filter((item) => item.type === "buy")
     .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
+  const fundingByPurchase = fundingAllocation ??
+    buildPurchaseFundingAllocation(assets, transactions, validOrders).byPurchase;
   const returnCapitalBase = validOrders
-    .filter((item) => item.type === "buy" && item.purchaseCapitalType !== "reinvestment")
-    .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
+    .filter((item) => item.type === "buy")
+    .reduce((sum, item) => sum + (fundingByPurchase.get(item)?.outsideCapital ?? safeNumber(item.totalPrice)), 0);
   const sales = validOrders
     .filter((item) => item.type === "sell")
     .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
@@ -903,11 +1005,15 @@ export function portfolioTimeline(data: PortfolioData) {
   ).filter((date) => validIsoDate(date) && date <= today).sort();
 
   return dates.map((date) => {
-    const metrics = metricsAt(safeData.assets || [], safeData.transactions || [], safeData.prices || [], date);
+    const fundingAllocation = buildPurchaseFundingAllocation(
+      safeData.assets || [], safeData.transactions || [], safeData.stockOrders || [], date
+    ).byPurchase;
+    const metrics = metricsAt(safeData.assets || [], safeData.transactions || [], safeData.prices || [], date, fundingAllocation);
     const sData = stockMetrics(
       (safeData.stockOrders || []).filter((o) => o.date <= date),
       (safeData.stockPrices || []).filter((p) => p.date <= date),
-      (safeData.stockDividends || []).filter((d) => d.date <= date)
+      (safeData.stockDividends || []).filter((d) => d.date <= date),
+      fundingAllocation
     );
     const stockVal = sData.reduce((sum, item) => sum + item.value, 0);
     const stockProf = sData.reduce((sum, item) => sum + item.profit, 0);
@@ -1009,16 +1115,21 @@ export function getSegmentsAtDate(
 ): { segments: Array<{ label: string; value: number; color: string }>; totalValue: number } {
   if (!data) return { segments: [], totalValue: 0 };
   const safeData = data;
+  const fundingAllocation = buildPurchaseFundingAllocation(
+    safeData.assets || [], safeData.transactions || [], safeData.stockOrders || [], dateStr
+  ).byPurchase;
   const metrics = metricsAt(
     safeData.assets || [],
     safeData.transactions || [],
     safeData.prices || [],
-    dateStr
+    dateStr,
+    fundingAllocation
   );
   const sData = stockMetrics(
     (safeData.stockOrders || []).filter((o) => o.date <= dateStr),
     (safeData.stockPrices || []).filter((p) => p.date <= dateStr),
-    (safeData.stockDividends || []).filter((d) => d.date <= dateStr)
+    (safeData.stockDividends || []).filter((d) => d.date <= dateStr),
+    fundingAllocation
   );
   const stockVal = sData.reduce((sum, item) => sum + item.value, 0);
 

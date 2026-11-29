@@ -57,7 +57,7 @@ export interface Transaction {
     | "opening_capital" | "capital_in" | "capital_out" | "stock_dividend";
   linkedTransactionId?: string;
   stockDividendId?: string;
-  /** Outside capital, or a purchase funded by previously generated proceeds/profit. */
+  /** New outside capital, or automatic reinvestment of prior sale proceeds; unmarked legacy records remain unchanged. */
   purchaseCapitalType?: PurchaseCapitalType;
   createdAt: string;
 }
@@ -82,7 +82,7 @@ export interface StockOrder {
   commission?: number;
   sourceKey?: string;
   sourceAssetId?: string;
-  /** Outside capital, or a purchase funded by previously generated proceeds/profit. */
+  /** New outside capital, or automatic reinvestment of prior sale proceeds; unmarked legacy records remain unchanged. */
   purchaseCapitalType?: PurchaseCapitalType;
 }
 
@@ -139,7 +139,7 @@ export interface AssetMetric {
   unrealizedProfit: number;
   totalProfit: number;
   profitPercent: number;
-  /** Denominator of profitPercent; reinvestment purchases are excluded. */
+  /** Denominator of profitPercent; only fresh outside-funded portions of purchases are counted. */
   returnCapitalBase: number;
   freshCapital: number;
   capitalRoi: number;
@@ -164,7 +164,7 @@ export interface StockSymbolMetric {
   pendingDividend: number;
   profit: number;
   profitPercent: number;
-  /** Denominator of profitPercent and soldReturn; excludes reinvestment buys. */
+  /** Denominator of profitPercent and soldReturn; includes only fresh outside-funded portions. */
   returnCapitalBase: number;
   soldReturn: number;
   freshCapital: number;
@@ -232,7 +232,7 @@ export interface BourseSummary {
   currentProfit: number;
   currentProfitPercent: number;
   purchases: number; // Historical total, including reinvestment buys.
-  /** Denominator of realized and total return ratios; excludes reinvestment buys. */
+  /** Denominator of realized and total return ratios; includes only fresh outside-funded portions. */
   returnCapitalBase: number;
   sales: number;
   peakOpenCost: number; // Maximum combined cost basis of shares held at a day's close.

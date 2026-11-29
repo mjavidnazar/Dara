@@ -96,7 +96,7 @@ test("the Bourse asset badge equals ratio 3, using outside-capital buys rather t
   assert.match(markup, /pill-badge positive[^>]*>/);
   assert.ok(markup.includes(money(summary.peakOpenCost)));
   assert.ok(markup.includes(toPersianDate(summary.peakOpenCostDate!)));
-  assert.match(markup, /خریدهای سرمایهٔ تازه از بیرون/);
+  assert.match(markup, /سرمایهٔ تازهٔ بیرونی در خریدها/);
   assert.ok(markup.includes(money(summary.returnCapitalBase)), "the badge explains its return denominator");
   assert.ok(markup.includes(`مخرج درصد بازده: ${money(summary.returnCapitalBase)}`), "the Bourse card displays its return base");
   assert.match(markup, /شاخص جداگانهٔ سرمایهٔ درگیر/);

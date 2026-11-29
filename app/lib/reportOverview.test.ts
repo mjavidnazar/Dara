@@ -6,7 +6,7 @@ import { ReportOverviewPanel } from "../components/ReportOverviewPanel";
 import { ReportsView } from "../components/Views";
 import { analyzeCapital } from "./capitalReport";
 import { appendAssetPrices } from "./priceHistory";
-import { calculateBourseSummary, emptyData, metricsAt, money, stockMetrics, syncStockCashTransfers } from "./portfolio";
+import { buildPurchaseFundingAllocation, calculateBourseSummary, emptyData, metricsAt, money, stockMetrics, syncStockCashTransfers } from "./portfolio";
 import { calculateReportOverview } from "./reportOverview";
 import type { Asset, AssetMetric, PortfolioData, Transaction } from "./types";
 
@@ -45,9 +45,10 @@ function portfolio(): PortfolioData {
 }
 
 function evaluated(data: PortfolioData) {
-  const stocks = stockMetrics(data.stockOrders, data.stockPrices, data.stockDividends);
-  const stockSummary = calculateBourseSummary(stocks, data.stockOrders, data.assets, data.transactions, data.prices);
-  const metrics: AssetMetric[] = metricsAt(data.assets, data.transactions, data.prices).map((item) =>
+  const funding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, asOf).byPurchase;
+  const stocks = stockMetrics(data.stockOrders, data.stockPrices, data.stockDividends, funding);
+  const stockSummary = calculateBourseSummary(stocks, data.stockOrders, data.assets, data.transactions, data.prices, funding);
+  const metrics: AssetMetric[] = metricsAt(data.assets, data.transactions, data.prices, asOf, funding).map((item) =>
     item.asset.id === bourse.id ? { ...item,
       costBasis: stockSummary.currentCost, marketValue: stockSummary.currentValue,
       realizedProfit: stockSummary.realizedProfit, unrealizedProfit: stockSummary.unrealizedProfit,
