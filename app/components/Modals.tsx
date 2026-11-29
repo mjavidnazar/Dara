@@ -640,6 +640,7 @@ export function TransactionModal({
     // that the cash leg is an internal trade.
     kind: editing?.kind ?? "",
     stockDividendId: editing?.stockDividendId ?? "",
+    purchaseCapitalType: editing?.purchaseCapitalType ?? (editing ? "" : "new_capital"),
     destinationAssetId: editing?.destinationAssetId ?? (editing?.type === "sell" ? manualTransferAccount : ""),
     sourceAssetId: editing?.sourceAssetId ?? (editing?.type === "buy" ? manualTransferAccount : ""),
   });
@@ -725,6 +726,8 @@ export function TransactionModal({
           notes: form.notes,
           kind: (form.kind || undefined) as Transaction["kind"],
           stockDividendId: form.kind === "stock_dividend" ? form.stockDividendId : undefined,
+          purchaseCapitalType: form.type === "buy" && mode !== "cash" && mode !== "stock"
+            ? (form.purchaseCapitalType || undefined) as Transaction["purchaseCapitalType"] : undefined,
           sourceAssetId:
             form.type === "buy" && (form.kind === "trade" || form.kind === "transfer")
               ? form.sourceAssetId || undefined : undefined,
@@ -755,7 +758,8 @@ export function TransactionModal({
           <button
             type="button"
             className={form.type === "buy" ? "buy active" : ""}
-            onClick={() => setForm({ ...form, type: "buy", kind: "", destinationAssetId: "", stockDividendId: "" })}
+            onClick={() => setForm({ ...form, type: "buy", kind: "", destinationAssetId: "", stockDividendId: "",
+              purchaseCapitalType: form.purchaseCapitalType || (editing?.type === "buy" ? "" : "new_capital") })}
           >
             <ArrowDownLeft /> خرید / واریز
           </button>
@@ -816,6 +820,27 @@ export function TransactionModal({
             </label>
           )}
         </div>
+
+        {form.type === "buy" && mode !== "cash" && mode !== "stock" && (
+          <label>
+            <span>این خرید سرمایهٔ تازه است یا ورود مجدد؟ *</span>
+            <select
+              id="transaction-purchase-capital-type"
+              required={Boolean(form.purchaseCapitalType)}
+              value={form.purchaseCapitalType}
+              onChange={(event) => setForm({ ...form, purchaseCapitalType: event.target.value })}
+            >
+              {editing?.type === "buy" && !editing.purchaseCapitalType && (
+                <option value="">خرید قدیمیِ بدون برچسب؛ فعلاً سرمایهٔ تازه شمرده می‌شود</option>
+              )}
+              <option value="new_capital">سرمایهٔ تازه از بیرون</option>
+              <option value="reinvestment">ورود مجدد از سود / عواید</option>
+            </select>
+            <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
+              همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند؛ فقط ورود مجدد از مخرج درصد بازده حذف می‌شود. خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند.
+            </small>
+          </label>
+        )}
 
         <label>
           <span>{form.type === "buy" ? "پول این خرید / واریز از کجا آمده؟ *" : "پول این فروش / برداشت به کجا رفته؟ *"}</span>
@@ -1235,6 +1260,7 @@ export function StockOrderModal({
     notes: order?.notes ?? "",
     commission: String(order?.commission ?? 0),
     sourceAssetId: order?.sourceAssetId ?? (cashAccounts.find((asset) => asset.id === "asset-hami") || cashAccounts[0])?.id ?? "",
+    purchaseCapitalType: order?.purchaseCapitalType ?? (order ? "" : "new_capital"),
   });
 
   const handleQtyOrRateChange = (qtyStr: string, rateStr: string, commStr: string, type: "buy" | "sell") => {
@@ -1285,6 +1311,8 @@ export function StockOrderModal({
       notes: form.notes || defaultNote,
       commission: commVal,
       sourceAssetId: form.sourceAssetId,
+      purchaseCapitalType: form.type === "buy"
+        ? (form.purchaseCapitalType || undefined) as StockOrder["purchaseCapitalType"] : undefined,
       sourceKey: order?.sourceKey || `${form.date}|${form.type}|${symbol}|${quantity}|${form.unitPrice}|${totalPrice}`,
       // Preserve a stored time, but do not invent one for a new order.
       time: order?.time,
@@ -1325,7 +1353,13 @@ export function StockOrderModal({
               value={form.type}
               onChange={(event) => {
                 const nextType = event.target.value as "buy" | "sell";
-                setForm({ ...form, type: nextType });
+                setForm({
+                  ...form,
+                  type: nextType,
+                  purchaseCapitalType: nextType === "buy"
+                    ? form.purchaseCapitalType || (order?.type === "buy" ? "" : "new_capital")
+                    : form.purchaseCapitalType,
+                });
                 handleQtyOrRateChange(form.quantity, form.unitPrice, form.commission, nextType);
               }}
             >
@@ -1334,6 +1368,27 @@ export function StockOrderModal({
             </select>
           </label>
         </div>
+
+        {form.type === "buy" && (
+          <label>
+            <span>این خرید سرمایهٔ تازه است یا ورود مجدد؟ *</span>
+            <select
+              id="stock-purchase-capital-type"
+              required={Boolean(form.purchaseCapitalType)}
+              value={form.purchaseCapitalType}
+              onChange={(event) => setForm({ ...form, purchaseCapitalType: event.target.value })}
+            >
+              {order?.type === "buy" && !order.purchaseCapitalType && (
+                <option value="">سفارش قدیمیِ بدون برچسب؛ فعلاً سرمایهٔ تازه شمرده می‌شود</option>
+              )}
+              <option value="new_capital">سرمایهٔ تازه از بیرون</option>
+              <option value="reinvestment">ورود مجدد از سود / عواید</option>
+            </select>
+            <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
+              خرید ورود مجدد همچنان به تعداد سهم و بهای تمام‌شده اضافه می‌شود، اما از مخرج بازده سرمایهٔ تازه حذف می‌شود. سفارش‌های قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند.
+            </small>
+          </label>
+        )}
 
         <div className="form-grid">
           <label>

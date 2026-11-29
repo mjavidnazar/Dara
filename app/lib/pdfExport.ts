@@ -1,7 +1,7 @@
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import type { Asset, AssetMetric, PortfolioData, Transaction } from "./types";
-import { money, percent, nf, toPersianDate, todayIso, safeNumber } from "./portfolio";
+import { assetMode, money, percent, nf, toPersianDate, todayIso, safeNumber } from "./portfolio";
 import { analyzeCapital } from "./capitalReport";
 import { describeTransactionNote } from "./transactionDescriptions";
 import { VAZIRMATN_PDF_CSS } from "./pdfFonts";
@@ -263,7 +263,8 @@ export async function exportPortfolioPdf(
           <!-- 4. Cost Basis & Fresh Capital -->
           <td style="padding: 10px 14px; color: #334155; width: 16%; font-weight: 600; font-size: 11px; text-align: left; direction: ltr;">
             <div>${fmt(item.costBasis)}</div>
-            <div style="font-size: 9.5px; color: #0284c7; margin-top: 2px;">بیشترین سرمایهٔ درگیر: ${fmt(item.freshCapital)}</div>
+            <div style="font-size: 9.5px; color: #047857; margin-top: 2px;">مبنای درصد بازده: ${fmt(item.returnCapitalBase)}</div>
+            <div style="font-size: 9.5px; color: #0284c7; margin-top: 2px;">سرمایهٔ درگیر جداگانه: ${fmt(item.freshCapital)}</div>
           </td>
 
           <!-- 5. Market Value (Toman) -->
@@ -282,7 +283,7 @@ export async function exportPortfolioPdf(
           <td style="padding: 10px 14px; width: 17%; text-align: left;">
             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
               <span style="display: inline-block; font-size: 10px; font-weight: 700; color: ${profitMeta.color}; background: ${profitMeta.bg}; padding: 2px 6px; border-radius: 4px;">
-                ${percent(item.profitPercent)}
+                ${item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
               </span>
               <span style="color: ${profitMeta.color}; font-weight: 700; font-size: 11.5px; direction: ltr;">
                 ${profitMeta.text}
@@ -604,6 +605,8 @@ export async function exportAssetCardPdf(
 ): Promise<boolean> {
   const dateStr = toPersianDate(todayIso());
   const categoryName = CATEGORY_NAMES[asset.category] || asset.category;
+  const returnBaseLabel = assetMode(asset) === "cash"
+    ? "مبنای درصد سود نقدی" : "مخرج درصد بازده (سرمایهٔ تازه)";
 
   const totalBuyAmount = buyTxs.reduce((sum, t) => sum + safeNumber(t.totalPrice), 0);
   const totalBuyQty = buyTxs.reduce((sum, t) => sum + safeNumber(t.quantity), 0);
@@ -711,6 +714,7 @@ export async function exportAssetCardPdf(
           <div style="font-size: 11px; color: #64748b; font-weight: 600; margin-bottom: 5px;">بیشترین سرمایهٔ درگیر این دارایی</div>
           <div style="font-size: 18px; font-weight: 900; color: #0284c7; margin-bottom: 3px; direction: ltr; text-align: right;">${money(item.freshCapital)}</div>
           <div style="font-size: 10.5px; color: #64748b;">بهای تمام‌شده موجودی فعلی: <b style="color: #0f172a;">${money(item.costBasis)}</b></div>
+          <div style="font-size: 10.5px; color: #047857; margin-top: 3px;">${returnBaseLabel}: <b>${money(item.returnCapitalBase)}</b></div>
         </div>
 
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-top: 3.5px solid ${profitMeta.color}; border-radius: 12px; padding: 13px 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
@@ -724,6 +728,7 @@ export async function exportAssetCardPdf(
             </span>
             ${item.isRiskFree ? `<span style="font-size: 9.5px; font-weight: 800; background: #fef3c7; color: #92400e; padding: 2px 5px; border-radius: 4px;">ریسک‌فری</span>` : ""}
           </div>
+          <div style="font-size: 10.5px; color: #047857; margin-top: 6px;">${assetMode(asset) === "cash" ? "درصد سود نقدی" : "درصد بازده بر مبنای سرمایهٔ تازه"}: ${item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}</div>
         </div>
 
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-top: 3.5px solid #7c3aed; border-radius: 12px; padding: 13px 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">

@@ -218,6 +218,7 @@ export function metricsAt(
     let runningCashFlow = 0;
     let peakCapital = 0;
     let totalGrossBuys = 0;
+    let newCapitalBuys = 0;
     let totalGrossSells = 0;
     let totalBuyQty = 0;
 
@@ -233,6 +234,7 @@ export function metricsAt(
         costBasis += total;
         runningCashFlow += total;
         totalGrossBuys += total;
+        if (tx.purchaseCapitalType !== "reinvestment") newCapitalBuys += total;
         totalBuyQty += q;
         if (runningCashFlow > peakCapital) {
           peakCapital = runningCashFlow;
@@ -339,21 +341,14 @@ export function metricsAt(
       totalProfit = realizedProfit + unrealizedProfit;
     }
 
-    // For noncash assets, a lifetime gain is measured against all recorded
-    // purchases, not today's remaining cost. Once a position is fully sold,
-    // that cost is zero: adding realized profit made every profitable exit +100%,
-    // while a losing exit incorrectly showed 0%. This is a simple, non-annualized
-    // ratio over gross purchases, not a return on the portfolio's initial capital.
-    const profitPercent =
-      mode === "cash"
-        ? costBasis > 0
-          ? (totalProfit / costBasis) * 100
-          : totalProfit > 0
-          ? 100
-          : 0
-        : totalGrossBuys > 0
-        ? (totalProfit / totalGrossBuys) * 100
-        : 0;
+    // Reinvestment still changes holdings and weighted cost, but it does not
+    // add outside capital a second time. Old unmarked purchases remain included
+    // so v1.0.7 data keeps its previous result. Cash accounts keep their own basis.
+    const returnCapitalBase = mode === "cash"
+      ? costBasis > 0 ? costBasis : totalProfit > 0 ? totalProfit : 0
+      : newCapitalBuys;
+    const profitPercent = returnCapitalBase > 0
+      ? (totalProfit / returnCapitalBase) * 100 : 0;
 
     const freshCapital =
       peakCapital > 0
@@ -394,6 +389,7 @@ export function metricsAt(
       unrealizedProfit,
       totalProfit,
       profitPercent,
+      returnCapitalBase,
       freshCapital,
       capitalRoi,
       totalGrossBuys,
@@ -430,6 +426,7 @@ export function stockMetrics(
     let cost = 0;
     let realized = 0;
     let purchases = 0;
+    let newCapitalPurchases = 0;
     let sales = 0;
     let runningCashFlow = 0;
     let peakCapital = 0;
@@ -445,6 +442,7 @@ export function stockMetrics(
         quantity += q;
         cost += total;
         purchases += total;
+        if (order.purchaseCapitalType !== "reinvestment") newCapitalPurchases += total;
         runningCashFlow += total;
         if (runningCashFlow > peakCapital) {
           peakCapital = runningCashFlow;
@@ -478,8 +476,9 @@ export function stockMetrics(
 
     const unrealized = safeQty > 0 ? value - Math.max(0, cost) : 0;
     const profit = realized + unrealized + paidDividend + pendingDividend;
-    const profitPercent = purchases > 0 ? (profit / purchases) * 100 : 0;
-    const soldReturn = purchases > 0 ? (realized / purchases) * 100 : 0;
+    const returnCapitalBase = newCapitalPurchases;
+    const profitPercent = returnCapitalBase > 0 ? (profit / returnCapitalBase) * 100 : 0;
+    const soldReturn = returnCapitalBase > 0 ? (realized / returnCapitalBase) * 100 : 0;
 
     const freshCapital =
       peakCapital > 0
@@ -495,6 +494,7 @@ export function stockMetrics(
       price,
       value,
       purchases,
+      returnCapitalBase,
       sales,
       cost: Math.max(0, cost),
       realized,
@@ -580,6 +580,9 @@ export function calculateBourseSummary(
   const purchases = validOrders
     .filter((item) => item.type === "buy")
     .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
+  const returnCapitalBase = validOrders
+    .filter((item) => item.type === "buy" && item.purchaseCapitalType !== "reinvestment")
+    .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
   const sales = validOrders
     .filter((item) => item.type === "sell")
     .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
@@ -593,17 +596,19 @@ export function calculateBourseSummary(
   // Realized profit: closed trades capital gain + actual paid/received cash dividends
   const realizedProfit = rawRealized + paidDividends;
   const realizedCost = Math.max(0, sales - rawRealized);
-  // Paid dividends may belong to shares still held. Both cumulative-profit
-  // ratios use the portfolio-wide peak open cost, not summed per-symbol peaks,
-  // lifetime buys or the cost of shares that happened to be sold.
-  const realizedReturnPercent = peakOpenCost > 0 ? (realizedProfit / peakOpenCost) * 100 : 0;
+  // Reinvestment purchases remain in each holding's weighted cost basis, but
+  // only outside-capital buys form the return denominator. The peak open cost
+  // remains a separate exposure measure; legacy unmarked buys count as new.
+  const realizedReturnPercent = returnCapitalBase > 0
+    ? (realizedProfit / returnCapitalBase) * 100 : 0;
 
   // Unrealized profit: current active stock gain + approved pending dividends
   const unrealizedProfit = currentProfit + pendingDividends;
 
   // Total profit = Realized profit + Unrealized profit
   const toDateProfit = realizedProfit + unrealizedProfit;
-  const toDateReturnPercent = peakOpenCost > 0 ? (toDateProfit / peakOpenCost) * 100 : 0;
+  const toDateReturnPercent = returnCapitalBase > 0
+    ? (toDateProfit / returnCapitalBase) * 100 : 0;
 
   const hami = assets.find((asset) => asset.name.includes("حامی"));
   const hamiBalance = hami ? metricsAt([hami], transactions, prices)[0]?.marketValue ?? 0 : 0;
@@ -614,6 +619,7 @@ export function calculateBourseSummary(
     currentProfit,
     currentProfitPercent,
     purchases,
+    returnCapitalBase,
     sales,
     peakOpenCost,
     peakOpenCostDate,

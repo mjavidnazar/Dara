@@ -45,7 +45,7 @@ function returnCard(markup: string, id: string) {
   return match[0];
 }
 
-test("realized and total ratios use peak open cost; the current ratio still uses remaining cost", () => {
+test("realized and total ratios use outside-capital purchases; the current ratio still uses remaining cost", () => {
   const data = portfolio();
   const before = JSON.stringify(data);
   const s = summary(data);
@@ -55,7 +55,8 @@ test("realized and total ratios use peak open cost; the current ratio still uses
   assert.equal(s.peakOpenCostDate, "2026-01-01");
   assert.equal(s.realizedCost, 150, "sold shares cost is not the chosen denominator");
   assert.equal(s.realizedProfit, 34, "sale profit + sale loss + paid dividends, including one on open shares");
-  assert.equal(s.realizedReturnPercent, 17); // 34 / 200, not 34 / 250 or / 150
+  assert.equal(s.returnCapitalBase, 250);
+  assert.ok(Math.abs(s.realizedReturnPercent - 13.6) < 1e-9); // 34 / 250; peak exposure remains a separate 200
   assert.equal(s.currentValue, 125);
   assert.equal(s.currentCost, 100, "partial sale removes only the sold share's weighted cost");
   assert.equal(s.currentProfit, 25);
@@ -63,7 +64,7 @@ test("realized and total ratios use peak open cost; the current ratio still uses
   assert.equal(s.pendingDividends, 5);
   assert.equal(s.unrealizedProfit, 30); // 25 current-price gain + 5 pending dividend
   assert.equal(s.toDateProfit, 64);
-  assert.equal(s.toDateReturnPercent, 32); // (34 + 25 + 5) / 200
+  assert.equal(s.toDateReturnPercent, 25.6); // (34 + 25 + 5) / 250
   assert.equal(JSON.stringify(data), before, "the ratio calculation cannot rewrite source data");
 });
 
@@ -85,9 +86,10 @@ test("the peak is whole-portfolio closing cost, not historical buys or summed pe
   assert.equal(s.currentCost, 210);
   assert.equal(s.peakOpenCost, 250, "not 360 (the sum of peaks for individual symbols)");
   assert.equal(s.realizedProfit, 70);
-  assert.ok(Math.abs(s.realizedReturnPercent - 28) < 1e-9);
+  assert.equal(s.returnCapitalBase, 460);
+  assert.equal(s.realizedReturnPercent, (70 / 460) * 100);
   assert.equal(s.toDateProfit, 80);
-  assert.equal(s.toDateReturnPercent, 32);
+  assert.equal(s.toDateReturnPercent, (80 / 460) * 100);
   assert.equal(JSON.stringify(sequence), snapshot, "history is read only");
 });
 
@@ -128,7 +130,8 @@ test("same-day buy and sell use the end-of-day position, not an unknowable intra
   assert.equal(s.peakOpenCost, 200, "same-day intermediate 400 is not a documented portfolio exposure");
   assert.equal(s.currentCost, 200);
   assert.equal(s.toDateProfit, 50); // 30 realized + 20 current
-  assert.equal(s.toDateReturnPercent, 25);
+  assert.equal(s.returnCapitalBase, 400);
+  assert.equal(s.toDateReturnPercent, 12.5);
   assert.deepEqual(peakOpenStockCost([], "2026-01-02"), { amount: 0, date: null });
 });
 
@@ -159,7 +162,7 @@ test("marking a dividend paid moves profit from unrealized to realized without c
   const paid = summary(portfolio(orders, prices, dividends.map((d) =>
     d.id === "open-pending" ? { ...d, status: "paid" } : d)));
   assert.equal(paid.realizedProfit, before.realizedProfit + 5);
-  assert.equal(paid.realizedReturnPercent, 19.5);
+  assert.equal(paid.realizedReturnPercent, 15.6); // 39 paid profit / 250 new-capital purchases
   assert.equal(paid.unrealizedProfit, before.unrealizedProfit - 5);
   assert.equal(paid.currentProfitPercent, before.currentProfitPercent);
   assert.equal(paid.peakOpenCost, before.peakOpenCost);
@@ -170,29 +173,54 @@ test("marking a dividend paid moves profit from unrealized to realized without c
   assert.equal(repriced.peakOpenCost, before.peakOpenCost, "quotes cannot change purchase-cost exposure");
   assert.equal(repriced.realizedReturnPercent, before.realizedReturnPercent);
   assert.equal(repriced.currentProfitPercent, 15);
-  assert.equal(repriced.toDateReturnPercent, 27); // (34 + 15 + 5) / 200
+  assert.equal(repriced.toDateReturnPercent, 21.6); // (34 + 15 + 5) / 250
 });
 
-test("reinvested sale proceeds do not turn historical purchases into the peak denominator", () => {
+test("an explicitly reinvested stock purchase stays in holdings but not in the outside-capital denominator", () => {
   const roundTrips: StockOrder[] = [
-    { id: "buy-1", symbol: "الف", type: "buy", quantity: 1, unitPrice: 100, totalPrice: 100, date: "2026-01-01" },
+    { id: "buy-1", symbol: "الف", type: "buy", quantity: 1, unitPrice: 100, totalPrice: 100, date: "2026-01-01", purchaseCapitalType: "new_capital" },
     { id: "sell-1", symbol: "الف", type: "sell", quantity: 1, unitPrice: 120, totalPrice: 120, date: "2026-01-02" },
-    { id: "buy-2", symbol: "الف", type: "buy", quantity: 1, unitPrice: 120, totalPrice: 120, date: "2026-01-03" },
+    { id: "buy-2", symbol: "الف", type: "buy", quantity: 1, unitPrice: 120, totalPrice: 120, date: "2026-01-03", purchaseCapitalType: "reinvestment" },
     { id: "sell-2", symbol: "الف", type: "sell", quantity: 1, unitPrice: 150, totalPrice: 150, date: "2026-01-04" },
   ];
   const extras: StockOrder[] = [
     { ...roundTrips[0], id: "future", totalPrice: 1000, date: "2999-01-01" },
     { ...roundTrips[0], id: "invalid", totalPrice: 1000, date: "2026-02-30" },
   ];
-  const s = summary(portfolio([...roundTrips, ...extras], [], []));
+  const items = stockMetrics([...roundTrips, ...extras], [], []);
+  assert.equal(items[0].purchases, 220);
+  assert.equal(items[0].returnCapitalBase, 100);
+  assert.equal(items[0].profitPercent, 50);
+  const s = calculateBourseSummary(items, [...roundTrips, ...extras]);
+  assert.equal(s.returnCapitalBase, 100);
   assert.equal(s.purchases, 220);
-  assert.equal(s.peakOpenCost, 120, "only one purchase was open at a time; invalid/future orders are ignored");
+  assert.equal(s.peakOpenCost, 120, "reinvestment still affects exposure");
   assert.equal(s.peakOpenCostDate, "2026-01-03");
   assert.equal(s.realizedProfit, 50);
-  assert.equal(s.realizedReturnPercent, (50 / 120) * 100);
-  assert.equal(s.toDateReturnPercent, (50 / 120) * 100);
+  assert.equal(s.realizedReturnPercent, 50);
+  assert.equal(s.toDateReturnPercent, 50);
   assert.equal(s.currentCost, 0);
-  assert.match(returnCard(stockView(portfolio([...roundTrips, ...extras], [], [])), "current"), /<h2>—<\/h2>/);
+  const markup = stockView(portfolio([...roundTrips, ...extras], [], []));
+  assert.match(returnCard(markup, "current"), /<h2>—<\/h2>/);
+});
+
+test("only-reinvestment holdings have no outside-capital return denominator", () => {
+  const reinvested: StockOrder[] = [
+    { id: "reinvest-buy", symbol: "الف", type: "buy", quantity: 1, unitPrice: 100, totalPrice: 100, date: "2026-01-01", purchaseCapitalType: "reinvestment" },
+    { id: "reinvest-sale", symbol: "الف", type: "sell", quantity: 1, unitPrice: 150, totalPrice: 150, date: "2026-01-02" },
+  ];
+  const data = portfolio(reinvested, [], []);
+  const s = summary(data);
+  assert.equal(s.returnCapitalBase, 0);
+  assert.equal(s.realizedProfit, 50);
+  assert.equal(s.realizedReturnPercent, 0);
+  const markup = stockView(data);
+  for (const id of ["realized", "current", "total"]) {
+    assert.match(returnCard(markup, id), /<h2>—<\/h2>/);
+    assert.doesNotMatch(returnCard(markup, id), /٪/);
+  }
+  assert.match(markup, /class="pill-badge neutral">—<\/span>/, "the sold-stock table also shows no percentage without a denominator");
+  assert.match(markup, /مبنای بازده: ۰ تومان/);
 });
 
 test("the stock view shows all three percentages, amounts and denominators with explicit labels", () => {
@@ -200,12 +228,15 @@ test("the stock view shows all three percentages, amounts and denominators with 
   assert.match(markup, /سه نسبت سود بورس/);
   const ids = [...markup.matchAll(/data-stock-return="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(ids, ["realized", "current", "total"]);
+  assert.match(markup, /مبنای بازده: ۲۰۰ تومان/, "the active stock table shows its outside-capital denominator");
+  assert.match(markup, /مبنای بازده: ۵۰ تومان/, "the sold-stock table shows its outside-capital denominator");
   const realized = returnCard(markup, "realized");
-  assert.match(realized, /سود محقق‌شده \/ بیشترین پول درگیر بورس/);
-  assert.ok(realized.includes(percent(17)));
+  assert.match(realized, /سود محقق‌شده \/ سرمایهٔ تازهٔ بیرونی/);
+  assert.ok(realized.includes(percent(13.6)));
   assert.ok(realized.includes(signedMoney(34)));
-  assert.ok(realized.includes(money(200)));
-  assert.match(realized, /مخرج: بیشترین پول درگیر بورس/);
+  assert.ok(realized.includes(money(250)));
+  assert.ok(realized.includes(money(200)), "peak open cost is still shown as separate exposure");
+  assert.match(realized, /مخرج: خریدهای سرمایهٔ تازه از بیرون/);
   assert.ok(realized.includes(toPersianDate("2026-01-01")));
 
   const current = returnCard(markup, "current");
@@ -216,10 +247,11 @@ test("the stock view shows all three percentages, amounts and denominators with 
   assert.match(current, /مخرج: بهای خرید همین سهام/);
 
   const total = returnCard(markup, "total");
-  assert.match(total, /سود کل \/ بیشترین پول درگیر بورس/);
-  assert.ok(total.includes(percent(32)));
+  assert.match(total, /سود کل \/ سرمایهٔ تازهٔ بیرونی/);
+  assert.ok(total.includes(percent(25.6)));
   assert.ok(total.includes(signedMoney(64)));
-  assert.ok(total.includes(money(200)));
+  assert.ok(total.includes(money(250)));
+  assert.ok(total.includes(money(200)), "peak open cost is still shown as separate exposure");
   assert.match(total, /محقق‌شده \+ محقق‌نشده/);
   assert.ok(total.includes(toPersianDate("2026-01-01")));
   assert.doesNotMatch(markup, /شاخص نهایی عملکرد جامع سرمایه‌گذاری/);

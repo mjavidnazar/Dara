@@ -397,7 +397,7 @@ export function DashboardView({
                 description="خلاصهٔ سهام بورس؛ سه نسبت سود با مخرج‌های جداگانه در میزکار بورس نمایش داده می‌شوند."
                 details={[
                   "محاسبات بر اساس فایل‌های خروجی اکسل کارگزاری یا معاملات دستی انجام می‌شود.",
-                  "درصد سود جاری بر بهای سهام موجود تقسیم می‌شود؛ نسبت سود محقق‌شده و سود کل هر دو بر بیشترین بهای خریدِ سهام هم‌زمان موجود در پایان یک روز تقسیم می‌شوند، نه جمع همهٔ خریدها.",
+                  "درصد سود جاری بر بهای سهام موجود تقسیم می‌شود؛ نسبت سود محقق‌شده و سود کل بر خریدهای سرمایهٔ تازه از بیرون محاسبه می‌شوند. خرید ورود مجدد از سود/عواید در موجودی و بهای تمام‌شده می‌ماند اما از مخرج حذف است؛ خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند. بیشترین بهای سهام هم‌زمان موجود، شاخص جداگانهٔ سرمایهٔ درگیر است.",
                   "سود فروش هر معامله برابر مبلغ خالص فروش منهای بهای میانگین سهم‌های فروخته‌شده است."
                 ]}
               />
@@ -428,7 +428,7 @@ export function DashboardView({
               details={[
                 "کارت‌ها بر اساس بیشترین ارزش روز ریالی مرتب شده‌اند.",
                 "رنگ نوار هر کارت نشان‌دهنده دسته‌بندی اختصاصی آن است.",
-                "درصد سود سایر دارایی‌های غیرنقدی = سود کل ÷ مجموع خریدها؛ درصد کارت بورس = سود کل بورس ÷ بیشترین بهای خریدِ سهام هم‌زمان موجود در پایان یک روز."
+                "درصد سود دارایی غیرنقدی و کارت بورس = سود کل ÷ مجموع خریدهای سرمایهٔ تازه از بیرون؛ خرید ورود مجدد از سود/عواید از این مخرج حذف می‌شود، ولی در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند. بیشترین بهای سهام هم‌زمان موجود شاخص جداگانهٔ سرمایهٔ درگیر است."
               ]}
             />
           </div>
@@ -441,8 +441,9 @@ export function DashboardView({
                 <span className="asset-badge" style={{ borderColor: item.asset.color }}>
                   {item.asset.name}
                 </span>
-                <span className={item.totalProfit >= 0 ? "badge-profit-pos" : "badge-profit-neg"}>
-                  {percent(item.profitPercent)}
+                <span className={item.returnCapitalBase > 0
+                  ? item.totalProfit >= 0 ? "badge-profit-pos" : "badge-profit-neg" : "pill-badge neutral"}>
+                  {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                 </span>
               </div>
               <div className="asset-mini-val">
@@ -602,8 +603,8 @@ export function DashboardView({
                   </div>
                   <div className="rank-val">
                     <b>{money(item.marketValue)}</b>
-                    <span className={item.profitPercent >= 0 ? "positive-text" : "negative-text"}>
-                      {percent(item.profitPercent)}
+                    <span className={item.returnCapitalBase <= 0 ? "" : item.profitPercent >= 0 ? "positive-text" : "negative-text"}>
+                      {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                     </span>
                   </div>
                 </div>
@@ -727,6 +728,7 @@ export function StocksDashboardView({
     currentProfit: totalCurrentProfit,
     currentProfitPercent,
     purchases: totalPurchases,
+    returnCapitalBase,
     sales: totalSales,
     peakOpenCost,
     peakOpenCostDate,
@@ -881,11 +883,13 @@ export function StocksDashboardView({
   const totalActivePendingDiv = currentStocks.reduce((sum, item) => sum + item.pendingDividend, 0);
   const totalActiveDividends = totalActivePaidDiv + totalActivePendingDiv;
   const totalActiveProfit = currentStocks.reduce((sum, item) => sum + item.profit, 0);
-  const totalActiveReturnPercent =
-    totalCurrentCost > 0 ? (totalActiveProfit / totalCurrentCost) * 100 : 0;
+  const totalActiveReturnCapitalBase = currentStocks.reduce((sum, item) => sum + item.returnCapitalBase, 0);
+  const totalActiveReturnPercent = totalActiveReturnCapitalBase > 0
+    ? (totalActiveProfit / totalActiveReturnCapitalBase) * 100 : 0;
 
   // Totals for Sold stocks table
   const totalSoldPurchases = soldStocks.reduce((sum, item) => sum + item.purchases, 0);
+  const totalSoldReturnCapitalBase = soldStocks.reduce((sum, item) => sum + item.returnCapitalBase, 0);
   const totalSoldSales = soldStocks.reduce((sum, item) => sum + item.sales, 0);
   const totalSoldRealized = soldStocks.reduce((sum, item) => sum + item.realized, 0);
   const totalSoldPaidDiv = soldStocks.reduce((sum, item) => sum + item.paidDividend, 0);
@@ -1012,30 +1016,31 @@ export function StocksDashboardView({
 
       <div className="stock-returns-heading">
         <h3>سه نسبت سود بورس</h3>
-        <p>مخرج نسبت‌های ۱ و ۳ اوج بهای سهام هم‌زمان موجود در پایان روز است (ساعت واقعی سفارش‌ها ثبت نشده)؛ مخرج نسبت ۲ بهای سهام فعلی است. این‌ها بازده سالانه نیستند.</p>
+        <p>مخرج نسبت‌های ۱ و ۳ مجموع خریدهای سرمایهٔ تازه از بیرون است؛ ورود مجدد از سود/عواید از مخرج کنار می‌رود اما در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب برای سازگاری تازه شمرده می‌شوند. اوج بهای سهام هم‌زمان موجود، شاخص جداگانهٔ سرمایهٔ درگیر است؛ مخرج نسبت ۲ بهای سهام فعلی است. این‌ها بازده سالانه نیستند.</p>
       </div>
       <section className="stock-kpi-grid stock-returns-grid" aria-label="سه نسبت سود بورس">
         <article className="hero-card stock-return-card" data-stock-return="realized">
           <div className="card-label-with-info">
-            <span className="card-label">۱. سود محقق‌شده / بیشترین پول درگیر بورس</span>
+            <span className="card-label">۱. سود محقق‌شده / سرمایهٔ تازهٔ بیرونی</span>
             <InfoButton
-              title="نسبت سود محقق‌شده به بیشترین پول درگیر بورس"
-              formula="(سود/زیان فروش سهام + مجامع پرداخت‌شده) ÷ بیشترین بهای خریدِ سهام هم‌زمان موجود در پایان یک روز × ۱۰۰"
-              description="مخرج، بیشترین بهای تمام‌شدهٔ سهامی است که در پایان یک روز با هم در سبد بوده‌اند؛ نه مجموع خریدهای تکرارشده یا پول نقد حامی."
+              title="نسبت سود محقق‌شده به سرمایهٔ تازهٔ بیرونی"
+              formula="(سود/زیان فروش سهام + مجامع پرداخت‌شده) ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰"
+              description="خریدهای صریحاً علامت‌خورده به‌عنوان ورود مجدد از سود/عواید از مخرج حذف می‌شوند، اما در موجودی و بهای میانگین می‌مانند. خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند."
               details={[
                 `سود/زیان فروش‌ها (فروش خالص منهای بهای میانگین سهام فروخته‌شده): ${signedMoney(totalRealizedTrades)}`,
                 `مجامع پرداخت‌شده: ${money(paidDividends)}`,
-                `بیشترین پول درگیر بورس: ${money(peakOpenCost)}${peakOpenCostDate ? ` در پایان ${toPersianDate(peakOpenCostDate)}` : ""}.`,
-                `مجموع خریدهای تاریخی ${money(totalPurchases)} است، اما مخرج این نسبت نیست.`,
-                "با فروش، بهای میانگین سهم فروخته‌شده از پول درگیر کم می‌شود؛ سود جاری و مجامع در انتظار در صورتِ این نسبت نیستند."
+                `مخرج سرمایهٔ تازهٔ بیرونی: ${money(returnCapitalBase)}.`,
+                `مجموع خریدهای ثبت‌شده با ورود مجدد: ${money(totalPurchases)}؛ بیشترین بهای سهام هم‌زمان موجود، ${money(peakOpenCost)}${peakOpenCostDate ? ` در پایان ${toPersianDate(peakOpenCostDate)}` : ""}، شاخص جداگانهٔ سرمایهٔ درگیر است.`,
+                "سود جاری و مجامع در انتظار در صورتِ این نسبت نیستند."
               ]}
             />
           </div>
-          <h2 className={peakOpenCost > 0 ? (totalRealizedProfit >= 0 ? "positive-text" : "negative-text") : undefined}>
-            {peakOpenCost > 0 ? percent(realizedReturnPercent) : "—"}
+          <h2 className={returnCapitalBase > 0 ? (totalRealizedProfit >= 0 ? "positive-text" : "negative-text") : undefined}>
+            {returnCapitalBase > 0 ? percent(realizedReturnPercent) : "—"}
           </h2>
           <p className="card-sub">سود/زیان محقق‌شده: <b>{signedMoney(totalRealizedProfit)}</b></p>
-          <p className="card-sub">مخرج: بیشترین پول درگیر بورس، {money(peakOpenCost)}{peakOpenCostDate ? ` (پایان ${toPersianDate(peakOpenCostDate)})` : ""}</p>
+          <p className="card-sub">مخرج: خریدهای سرمایهٔ تازه از بیرون، {money(returnCapitalBase)}</p>
+          <p className="card-sub">بیشترین پول درگیر بورس (شاخص جداگانه): {money(peakOpenCost)}{peakOpenCostDate ? ` (پایان ${toPersianDate(peakOpenCostDate)})` : ""}</p>
         </article>
 
         <article className="hero-card stock-return-card" data-stock-return="current">
@@ -1061,25 +1066,26 @@ export function StocksDashboardView({
 
         <article className="hero-card stock-return-card highlight-kpi" data-stock-return="total">
           <div className="card-label-with-info">
-            <span className="card-label">۳. سود کل / بیشترین پول درگیر بورس</span>
+            <span className="card-label">۳. سود کل / سرمایهٔ تازهٔ بیرونی</span>
             <InfoButton
-              title="نسبت سود کل به بیشترین پول درگیر بورس"
-              formula="(سود/زیان فروش‌ها + مجامع پرداخت‌شده + سود/زیان فعلی سهام موجود + مجامع در انتظار) ÷ بیشترین بهای خریدِ سهام هم‌زمان موجود در پایان یک روز × ۱۰۰"
-              description="جمع سود محقق‌شده و محقق‌نشده نسبت به بیشترین بهای تمام‌شدهٔ سهامی که در یک روز هم‌زمان در سبد داشته‌اید."
+              title="نسبت سود کل به سرمایهٔ تازهٔ بیرونی"
+              formula="(سود/زیان فروش‌ها + مجامع پرداخت‌شده + سود/زیان سهام موجود + مجامع در انتظار) ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰"
+              description="جمع سود محقق‌شده و محقق‌نشده بر خریدهای سرمایهٔ تازه تقسیم می‌شود. خرید ورود مجدد از سود/عواید از مخرج حذف است، اما در موجودی و بهای تمام‌شده باقی می‌ماند."
               details={[
                 `سود محقق‌شده: ${signedMoney(totalRealizedProfit)}`,
                 `سود محقق‌نشده (تغییر قیمت سهام موجود + مجامع در انتظار): ${signedMoney(totalUnrealizedProfit)}`,
-                `بیشترین پول درگیر بورس: ${money(peakOpenCost)}${peakOpenCostDate ? ` در پایان ${toPersianDate(peakOpenCostDate)}` : ""}.`,
-                `مجموع خریدهای تاریخی: ${money(totalPurchases)} · مجموع فروش‌ها: ${money(totalSales)}`,
-                "فروش‌ها بهای میانگین سهام خارج‌شده را آزاد می‌کنند؛ خرید مجدد تنها وقتی مخرج را بالا می‌برد که جمع بهای سهامِ موجود در پایان روز از اوج قبلی بیشتر شود. این نسبت بازده سالانه یا آوردهٔ نقدی خالص نیست."
+                `مخرج سرمایهٔ تازهٔ بیرونی: ${money(returnCapitalBase)}.`,
+                `مجموع خریدهای ثبت‌شده: ${money(totalPurchases)} · مجموع فروش‌ها: ${money(totalSales)} · بیشترین بهای سهام هم‌زمان موجود: ${money(peakOpenCost)}${peakOpenCostDate ? ` در پایان ${toPersianDate(peakOpenCostDate)}` : ""} (شاخص جداگانهٔ سرمایهٔ درگیر).`,
+                "خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند؛ این نسبت بازده سالانه یا آوردهٔ نقدی خالص نیست."
               ]}
             />
           </div>
-          <h2 className={peakOpenCost > 0 ? (toDateProfit >= 0 ? "positive-text" : "negative-text") : undefined}>
-            {peakOpenCost > 0 ? percent(toDateReturnPercent) : "—"}
+          <h2 className={returnCapitalBase > 0 ? (toDateProfit >= 0 ? "positive-text" : "negative-text") : undefined}>
+            {returnCapitalBase > 0 ? percent(toDateReturnPercent) : "—"}
           </h2>
           <p className="card-sub">سود/زیان کل (محقق‌شده + محقق‌نشده): <b>{signedMoney(toDateProfit)}</b></p>
-          <p className="card-sub">مخرج: بیشترین پول درگیر بورس، {money(peakOpenCost)}{peakOpenCostDate ? ` (پایان ${toPersianDate(peakOpenCostDate)})` : ""}</p>
+          <p className="card-sub">مخرج: خریدهای سرمایهٔ تازه از بیرون، {money(returnCapitalBase)}</p>
+          <p className="card-sub">بیشترین پول درگیر بورس (شاخص جداگانه): {money(peakOpenCost)}{peakOpenCostDate ? ` (پایان ${toPersianDate(peakOpenCostDate)})` : ""}</p>
         </article>
       </section>
 
@@ -1091,7 +1097,7 @@ export function StocksDashboardView({
               <h3 style={{ margin: 0 }}>سبد سهام فعال (دارایی‌های موجود)</h3>
               <InfoButton
                 title="جدول سبد سهام فعال"
-                formula="میانگین خرید = کل بهای خریدهای موجود ÷ تعداد سهم موجود | ارزش روز = تعداد × قیمت روز | سود جاری = ارزش روز - (تعداد × میانگین خرید) | بازدهی کل = (سود جاری + سود مجمع + سود معاملات گذشته) ÷ کل بهای خرید نماد × ۱۰۰"
+                formula="میانگین خرید = بهای خرید سهام موجود ÷ تعداد سهم موجود | ارزش روز = تعداد × قیمت روز | سود جاری = ارزش روز - بهای سهام موجود | بازدهی کل نماد = (سود جاری + سود مجمع + سود معاملات گذشته) ÷ مجموع خریدهای سرمایهٔ تازهٔ نماد × ۱۰۰؛ ورود مجدد از سود/عواید از مخرج حذف است"
                 description="فهرست کامل نمادهای موجود در پورتفو به همراه جزییات خرید، سود جاری و بازدهی."
                 details={[
                   "میانگین خرید به صورت میانگین موزون با هر خرید جدید بازنگری می‌شود.",
@@ -1245,9 +1251,15 @@ export function StocksDashboardView({
                       </small>
                     </td>
                     <td>
-                      <span className={`pill-badge ${item.profitPercent >= 0 ? "positive" : "negative"}`}>
-                        {percent(item.profitPercent)}
+                      <span
+                        className={`pill-badge ${item.returnCapitalBase > 0 ? item.profitPercent >= 0 ? "positive" : "negative" : "neutral"}`}
+                        title={`مبنای بازده: خریدهای سرمایهٔ تازه از بیرون (${money(item.returnCapitalBase)})؛ ورود مجدد از مخرج حذف است`}
+                      >
+                        {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                       </span>
+                      <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "2px" }}>
+                        مبنای بازده: {money(item.returnCapitalBase)}
+                      </small>
                     </td>
                     <td>
                       <div className="table-actions">
@@ -1319,9 +1331,12 @@ export function StocksDashboardView({
                     </small>
                   </td>
                   <td>
-                    <span className={`pill-badge ${totalActiveReturnPercent >= 0 ? "positive" : "negative"}`}>
-                      {percent(totalActiveReturnPercent)}
+                    <span className={`pill-badge ${totalActiveReturnCapitalBase > 0 ? totalActiveReturnPercent >= 0 ? "positive" : "negative" : "neutral"}`}>
+                      {totalActiveReturnCapitalBase > 0 ? percent(totalActiveReturnPercent) : "—"}
                     </span>
+                    <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "2px" }}>
+                      مبنای بازده: {money(totalActiveReturnCapitalBase)}
+                    </small>
                   </td>
                   <td>—</td>
                 </tr>
@@ -1340,10 +1355,10 @@ export function StocksDashboardView({
                 <h3 style={{ margin: 0 }}>نمادهای بسته‌شده (فروخته‌شده)</h3>
                 <InfoButton
                   title="جدول نمادهای بسته‌شده (فروخته‌شده)"
-                  formula="سود محقق‌شده = مجموع مبالغ فروش - مجموع بهای خریدها | سود نهایی = سود محقق‌شده معاملات + سود مجمع | بازدهی = (سود نهایی ÷ مجموع خریدها) × ۱۰۰"
+                  formula="سود محقق‌شده = سود/زیان هر فروش بر پایهٔ بهای میانگین | سود نهایی = سود معاملات + سود مجمع | بازدهی = سود نهایی ÷ مجموع خریدهای سرمایهٔ تازهٔ نماد × ۱۰۰؛ خرید ورود مجدد از مخرج حذف است"
                   description="کارنامه و بازدهی قطعی سهامی که به طور کامل فروخته شده و از سبد خارج گردیده‌اند."
                   details={[
-                    "مجموع خریدها: تمام وجوهی که در طول دوره سهامداری صرف خرید این نماد شده بود.",
+                    "همهٔ خریدها در موجودی و بهای میانگین اثر دارند؛ فقط خریدهای صریحاً ورود مجدد از سود/عواید از مخرج بازده حذف می‌شوند. خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند.",
                     "مجموع فروش‌ها: تمام دریافتی حاصل از فروش‌های این نماد.",
                     "سود نهایی: مجموع سود قطعی معاملات به‌علاوه هرگونه سود مجمع تصویب‌شده برای این نماد.",
                     "با دکمه سوابق می‌توانید تاریخچه سفارش‌های گذشته را مرور کنید."
@@ -1415,7 +1430,12 @@ export function StocksDashboardView({
                     <td>
                       <b className="stock-symbol">{item.symbol}</b>
                     </td>
-                    <td>{money(item.purchases)}</td>
+                    <td>
+                      <b>{money(item.purchases)}</b>
+                      <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "2px" }}>
+                        مبنای بازده: {money(item.returnCapitalBase)}
+                      </small>
+                    </td>
                     <td>{money(item.sales)}</td>
                     <td className={item.realized >= 0 ? "positive-text" : "negative-text"}>
                       {signedMoney(item.realized)}
@@ -1454,8 +1474,8 @@ export function StocksDashboardView({
                       <b>{signedMoney(item.profit)}</b>
                     </td>
                     <td>
-                      <span className={`pill-badge ${item.profitPercent >= 0 ? "positive" : "negative"}`}>
-                        {percent(item.profitPercent)}
+                      <span className={`pill-badge ${item.returnCapitalBase > 0 ? item.profitPercent >= 0 ? "positive" : "negative" : "neutral"}`}>
+                        {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                       </span>
                     </td>
                     <td>
@@ -1494,6 +1514,9 @@ export function StocksDashboardView({
                   </td>
                   <td>
                     <b>{money(totalSoldPurchases)}</b>
+                    <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "2px" }}>
+                      مبنای بازده: {money(totalSoldReturnCapitalBase)}
+                    </small>
                   </td>
                   <td>
                     <b>{money(totalSoldSales)}</b>
@@ -1508,8 +1531,8 @@ export function StocksDashboardView({
                     <b>{signedMoney(totalSoldProfit)}</b>
                   </td>
                   <td>
-                    <span className={`pill-badge ${totalSoldReturnPercent >= 0 ? "positive" : "negative"}`}>
-                      {percent(totalSoldReturnPercent)}
+                    <span className={`pill-badge ${totalSoldReturnCapitalBase > 0 ? totalSoldReturnPercent >= 0 ? "positive" : "negative" : "neutral"}`}>
+                      {totalSoldReturnCapitalBase > 0 ? percent(totalSoldReturnPercent) : "—"}
                     </span>
                   </td>
                   <td>—</td>
@@ -2077,6 +2100,8 @@ export function AssetsView({
           const mode = assetMode(item.asset);
           const isBourse = item.asset.name === "بورس";
           const displayedPercent = isBourse ? stockSummary.toDateReturnPercent : item.profitPercent;
+          const returnIsDefined = mode === "cash" || (isBourse
+            ? stockSummary.returnCapitalBase > 0 : item.returnCapitalBase > 0);
           return (
             <div className="asset-card" key={item.asset.id}>
               <div className="asset-card-head">
@@ -2094,8 +2119,8 @@ export function AssetsView({
                       mode === "cash"
                         ? "مانده ریالی = مجموع واریزها + سودهای ماهانه + حاصل فروش سهام - خریدهای سهام - برداشت‌ها | سود کل = مجموع سودهای واریزی ماهانه"
                         : isBourse
-                        ? "سود کل بورس = سود/زیان فروش سهام + سود قیمتی سهام موجود + مجامع پرداخت‌شده و در انتظار | درصد این کارت = سود کل ÷ بیشترین بهای خریدِ سهام هم‌زمان موجود در پایان یک روز × ۱۰۰؛ بازده سالانه نیست"
-                        : "ارزش روز = موجودی × قیمت روز | سود کل = سود/زیان فروش‌های گذشته + ارزش روز موجودی − بهای تمام‌شدهٔ موجودی | درصد سود = (سود کل ÷ مجموع مبالغ همهٔ خریدهای ثبت‌شده) × ۱۰۰؛ این نسبت بازده سالانه نیست"
+                        ? "سود کل بورس = سود/زیان فروش سهام + سود قیمتی سهام موجود + مجامع پرداخت‌شده و در انتظار | درصد این کارت = سود کل ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰؛ خرید ورود مجدد از مخرج حذف است و اوج بهای سهام موجود شاخص جداگانهٔ سرمایهٔ درگیر است"
+                        : "ارزش روز = موجودی × قیمت روز | سود کل = سود/زیان فروش‌های گذشته + ارزش روز موجودی − بهای تمام‌شدهٔ موجودی | درصد سود = سود کل ÷ مجموع خریدهای سرمایهٔ تازه از بیرون × ۱۰۰؛ ورود مجدد از مخرج حذف می‌شود، اما در موجودی و بهای تمام‌شده می‌ماند"
                     }
                     description={
                       mode === "cash"
@@ -2114,13 +2139,13 @@ export function AssetsView({
                         : isBourse
                         ? [
                             `ارزش سهام فعال: ${money(item.marketValue)}.`,
-                            `بیشترین پول درگیر بورس: ${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? ` در پایان ${toPersianDate(stockSummary.peakOpenCostDate)}` : ""}.`,
-                            `درصد این کارت همان نسبت سوم میزکار بورس است: سود کل ÷ بیشترین پول درگیر، نه مجموع خریدهای تاریخی (${money(stockSummary.purchases)}).`,
-                            "پول نقد حامی و تغییر قیمت بازار در مخرج نیستند؛ این نسبت بازده سالانه یا آوردهٔ خالص نقدی نیست."
+                            `مخرج این درصد، خریدهای سرمایهٔ تازه از بیرون است: ${money(stockSummary.returnCapitalBase)}؛ ورود مجدد از سود/عواید از آن حذف شده است.`,
+                            `مجموع خریدهای تاریخی: ${money(stockSummary.purchases)}. بیشترین بهای سهام موجود: ${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? ` در پایان ${toPersianDate(stockSummary.peakOpenCostDate)}` : ""} و فقط شاخص جداگانهٔ سرمایهٔ درگیر است.`,
+                            "خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند؛ این نسبت بازده سالانه نیست."
                           ]
                         : [
                             `موجودی فعلی: ${nf.format(item.quantity)} ${item.asset.unit || "واحد"} حاصل تفریق تمام فروش‌ها از خریدهاست.`,
-                            `جمع بهای خریدهای ثبت‌شده: ${money(item.totalGrossBuys)}؛ مخرج درصد سود، حتی پس از فروش کامل، همین مبلغ است.`,
+                            `مجموع خریدهای ثبت‌شده: ${money(item.totalGrossBuys)}؛ مخرج بازده با کنارگذاشتن خریدهای ورود مجدد: ${money(item.returnCapitalBase)}.`,
                             `میانگین بهای خرید موجودی فعلی: ${money(item.averageCost)} به ازای هر واحد است.`,
                             `قیمت روز بازار: ${money(item.asset.currentPrice)} ثبت شده است.`,
                             `ارزش ریالی روز: ${money(item.marketValue)} است.`
@@ -2130,14 +2155,16 @@ export function AssetsView({
                 </div>
                 {(mode !== "cash" || item.totalProfit !== 0) && (
                   <span
-                    className={`pill-badge ${isBourse && stockSummary.peakOpenCost <= 0 ? "neutral" : displayedPercent >= 0 ? "positive" : "negative"}`}
+                    className={`pill-badge ${!returnIsDefined ? "neutral" : displayedPercent >= 0 ? "positive" : "negative"}`}
                     title={mode === "cash" ? undefined : isBourse
-                      ? stockSummary.peakOpenCost > 0
-                        ? `سود کل بورس نسبت به بیشترین پول درگیر بورس (${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? `؛ پایان ${toPersianDate(stockSummary.peakOpenCostDate)}` : ""})؛ همان نسبت سوم میزکار، نه بازده سالانه`
-                        : "بدون خرید معتبر سهام، نسبت سود کل بورس قابل محاسبه نیست."
-                      : `سود کل نسبت به مجموع بهای همهٔ خریدها (${money(item.totalGrossBuys)})؛ نه بازده سالانه`}
+                      ? returnIsDefined
+                        ? `سود کل بورس نسبت به خریدهای سرمایهٔ تازه از بیرون (${money(stockSummary.returnCapitalBase)})؛ ورود مجدد از سود/عواید از مخرج حذف است. بیشترین بهای سهام هم‌زمان موجود ${money(stockSummary.peakOpenCost)}${stockSummary.peakOpenCostDate ? ` (پایان ${toPersianDate(stockSummary.peakOpenCostDate)})` : ""}، شاخص جداگانهٔ سرمایهٔ درگیر است.`
+                        : "بدون خرید سرمایهٔ تازه از بیرون، درصد سود کل بورس مخرجی برای محاسبه ندارد."
+                      : returnIsDefined
+                        ? `سود کل نسبت به خریدهای سرمایهٔ تازهٔ بیرونی (${money(item.returnCapitalBase)})؛ ورود مجدد از مخرج حذف است`
+                        : "بدون خرید سرمایهٔ تازه از بیرون، درصد سود مخرجی برای محاسبه ندارد."}
                   >
-                    {isBourse && stockSummary.peakOpenCost <= 0 ? "—" : percent(displayedPercent)}
+                    {returnIsDefined ? percent(displayedPercent) : "—"}
                   </span>
                 )}
               </div>
@@ -2174,6 +2201,12 @@ export function AssetsView({
                     </b>
                   </div>
                 </div>
+
+                {mode !== "cash" && (
+                  <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "8px" }}>
+                    مخرج درصد بازده: {money(isBourse ? stockSummary.returnCapitalBase : item.returnCapitalBase)}
+                  </small>
+                )}
 
                 {item.asset.notes && (
                   <p className="asset-notes-preview" title={item.asset.notes}>
@@ -3908,7 +3941,7 @@ function AssetPerformanceDetailRow({
               >
                 {item.totalProfit >= 0 ? <TrendingUp size={15} /> : <TrendingDown size={15} />}
                 <span>سود کل: {signedMoney(item.totalProfit)}</span>
-                <b style={{ direction: "ltr" }}>({percent(item.profitPercent)})</b>
+                <b style={{ direction: "ltr" }}>({item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"})</b>
               </div>
 
               {costRef > 0 && currentPrice > 0 && (
@@ -4125,9 +4158,10 @@ function AssetPerformanceDetailRow({
                   <span>📈 کارنامه سودآوری و بازدهی</span>
                 </div>
                 <span
-                  className={`pill-badge ${item.totalProfit >= 0 ? "positive" : "negative"}`}
+                  className={`pill-badge ${item.returnCapitalBase > 0
+                    ? item.totalProfit >= 0 ? "positive" : "negative" : "neutral"}`}
                 >
-                  بازدهی: {percent(item.profitPercent)}
+                  بازدهی: {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                 </span>
               </div>
 
@@ -4154,6 +4188,18 @@ function AssetPerformanceDetailRow({
                   </b>
                 </div>
               </div>
+
+              {assetMode(asset) !== "cash" && (
+                <div className="kpi-mini-stat" style={{ marginTop: "8px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>مخرج درصد بازده (سرمایهٔ تازهٔ بیرونی):</span>
+                    <b>{money(item.returnCapitalBase)}</b>
+                  </div>
+                  <small style={{ display: "block", fontSize: "10px", color: "var(--muted)", marginTop: "2px" }}>
+                    ورود مجدد از سود/عواید از این مخرج حذف است؛ همهٔ خریدها در موجودی و بهای تمام‌شده می‌مانند. خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند.
+                  </small>
+                </div>
+              )}
 
               <div className="kpi-mini-stat" style={{ background: item.capitalRoi >= 0 ? "rgba(16, 185, 129, 0.08)" : "rgba(239, 68, 68, 0.08)", marginTop: "8px", border: `1px solid ${item.capitalRoi >= 0 ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)"}` }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -4671,7 +4717,7 @@ export function ReportsView({
           </div>
           <h2 style={{ fontSize: "18px" }}>{bestAsset?.asset.name ?? "—"}</h2>
           <p className="card-sub positive-text">
-            {signedMoney(bestAsset?.totalProfit ?? 0)} ({percent(bestAsset?.profitPercent ?? 0)})
+            {signedMoney(bestAsset?.totalProfit ?? 0)} ({bestAsset && bestAsset.returnCapitalBase > 0 ? percent(bestAsset.profitPercent) : "—"})
           </p>
         </article>
 
@@ -4686,7 +4732,7 @@ export function ReportsView({
           </div>
           <h2 style={{ fontSize: "18px" }}>{worstAsset?.asset.name ?? "—"}</h2>
           <p className="card-sub negative-text">
-            {signedMoney(worstAsset?.totalProfit ?? 0)} ({percent(worstAsset?.profitPercent ?? 0)})
+            {signedMoney(worstAsset?.totalProfit ?? 0)} ({worstAsset && worstAsset.returnCapitalBase > 0 ? percent(worstAsset.profitPercent) : "—"})
           </p>
         </article>
       </section>
@@ -4916,7 +4962,7 @@ export function ReportsView({
             <h3 style={{ margin: 0 }}>رتبه‌بندی عملکرد تمام دارایی‌ها</h3>
             <InfoButton
               title="جدول رتبه‌بندی عملکرد تمام دارایی‌ها"
-              formula="سهم از پورتفو = (ارزش مثبت دارایی ÷ مجموع دارایی‌های مثبت) × ۱۰۰؛ ماندهٔ منفی از خالص ارزش کسر می‌شود | درصد سود دارایی غیرنقدی به‌جز بورس = سود کل ÷ مجموع بهای خریدهای ثبت‌شده؛ درصد بورس = سود کل بورس ÷ بیشترین بهای سهام هم‌زمان موجود در پایان روز. حساب نقدی مبنای جداگانه دارد؛ این نسبت‌ها بازده سالانه یا بازده پول اولیه نیستند."
+              formula="سهم از پورتفو = (ارزش مثبت دارایی ÷ مجموع دارایی‌های مثبت) × ۱۰۰؛ ماندهٔ منفی از خالص ارزش کسر می‌شود | درصد سود دارایی غیرنقدی و بورس = سود کل ÷ مجموع خریدهای سرمایهٔ تازهٔ بیرونی؛ خرید ورود مجدد از سود/عواید از مخرج حذف می‌شود، اما در موجودی و بهای تمام‌شده می‌ماند. خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند. حساب نقدی مبنای جداگانه دارد؛ این نسبت‌ها بازده سالانه نیستند."
               description="مقایسه عملکرد و بازدهی تمام دارایی‌ها به تفکیک بهای تمام‌شده، ارزش روز، سود تحقق‌یافته و جاری."
               details={[
                 "بهای تمام‌شده (Cost Basis): کل مبلغ پرداخت‌شده برای خرید سهم یا دارایی موجود.",
@@ -5049,10 +5095,13 @@ export function ReportsView({
                       </td>
                       <td>
                         <span
-                          className={`pill-badge ${item.profitPercent >= 0 ? "positive" : "negative"}`}
+                          className={`pill-badge ${item.returnCapitalBase <= 0 ? "neutral" : item.profitPercent >= 0 ? "positive" : "negative"}`}
                         >
-                          {percent(item.profitPercent)}
+                          {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                         </span>
+                        <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "2px" }}>
+                          {assetMode(item.asset) === "cash" ? "مبنای نقدی" : "مبنای بازده"}: {money(item.returnCapitalBase)}
+                        </small>
                       </td>
                     </tr>
                     {isExpanded && (

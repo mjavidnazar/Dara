@@ -37,6 +37,8 @@ export interface Attachment {
   data: string;
 }
 
+export type PurchaseCapitalType = "new_capital" | "reinvestment";
+
 export interface Transaction {
   id: string;
   assetId: string;
@@ -55,6 +57,8 @@ export interface Transaction {
     | "opening_capital" | "capital_in" | "capital_out" | "stock_dividend";
   linkedTransactionId?: string;
   stockDividendId?: string;
+  /** Outside capital, or a purchase funded by previously generated proceeds/profit. */
+  purchaseCapitalType?: PurchaseCapitalType;
   createdAt: string;
 }
 
@@ -78,6 +82,8 @@ export interface StockOrder {
   commission?: number;
   sourceKey?: string;
   sourceAssetId?: string;
+  /** Outside capital, or a purchase funded by previously generated proceeds/profit. */
+  purchaseCapitalType?: PurchaseCapitalType;
 }
 
 export interface StockPrice {
@@ -133,6 +139,8 @@ export interface AssetMetric {
   unrealizedProfit: number;
   totalProfit: number;
   profitPercent: number;
+  /** Denominator of profitPercent; reinvestment purchases are excluded. */
+  returnCapitalBase: number;
   freshCapital: number;
   capitalRoi: number;
   totalGrossBuys: number;
@@ -156,6 +164,8 @@ export interface StockSymbolMetric {
   pendingDividend: number;
   profit: number;
   profitPercent: number;
+  /** Denominator of profitPercent and soldReturn; excludes reinvestment buys. */
+  returnCapitalBase: number;
   soldReturn: number;
   freshCapital: number;
   capitalRoi: number;
@@ -221,18 +231,20 @@ export interface BourseSummary {
   currentCost: number;
   currentProfit: number;
   currentProfitPercent: number;
-  purchases: number; // Historical total, for reference; not the denominator of ratios 1 and 3.
+  purchases: number; // Historical total, including reinvestment buys.
+  /** Denominator of realized and total return ratios; excludes reinvestment buys. */
+  returnCapitalBase: number;
   sales: number;
   peakOpenCost: number; // Maximum combined cost basis of shares held at a day's close.
   peakOpenCostDate: string | null; // First day the maximum was reached.
   realizedProfit: number;
   realizedCost: number; // Cost of sold shares (informational; not the realized ratio's denominator).
-  realizedReturnPercent: number; // Realized profit / peakOpenCost.
+  realizedReturnPercent: number; // Realized profit / returnCapitalBase.
   unrealizedProfit: number;
   paidDividends: number;
   pendingDividends: number;
   totalDividends: number;
   toDateProfit: number;
-  toDateReturnPercent: number; // Total profit / peakOpenCost.
+  toDateReturnPercent: number; // Total profit / returnCapitalBase.
   hamiBalance: number;
 }

@@ -4,7 +4,7 @@ import type {
   PortfolioData,
   StockSymbolMetric,
 } from "./types";
-import { money, percent, toPersianDate, nf } from "./portfolio";
+import { assetMode, money, percent, toPersianDate, nf } from "./portfolio";
 import { describeTransactionNote } from "./transactionDescriptions";
 
 export function buildPortfolioAiContext({
@@ -58,7 +58,8 @@ export function buildPortfolioAiContext({
   - ارزش روز بازار: ${money(m.marketValue)} (وزن در کل سبد: ${weight.toFixed(1)}٪)
   - سود/زیان جاری (محقق‌نشده): ${money(m.unrealizedProfit)}
   - سود/زیان شناسایی‌شده (معاملات گذشته): ${money(m.realizedProfit)}
-  - سود کل: ${money(m.totalProfit)} (${percent(m.profitPercent)})`;
+  - سود کل: ${money(m.totalProfit)} (${m.returnCapitalBase > 0 ? percent(m.profitPercent) : "—"})
+  - مخرج درصد بازده: ${money(m.returnCapitalBase)}${assetMode(m.asset) === "cash" ? "؛ مبنای ویژهٔ حساب نقدی" : "؛ خریدهای ورود مجدد از سود/عواید از مخرج حذف‌اند ولی در موجودی و بهای تمام‌شده می‌مانند؛ خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند"}`;
   });
 
   // Active bourse stocks detail
@@ -70,10 +71,11 @@ export function buildPortfolioAiContext({
   - بهای میانگین: ${money(s.average)}
   - بهای تمام‌شده: ${money(s.cost)}
   - ارزش روز: ${money(s.value)}
-  - سود جاری: ${money(s.unrealized)} (${percent(s.cost > 0 ? (s.unrealized / s.cost) * 100 : 0)})
+  - سود جاری: ${money(s.unrealized)} (${s.cost > 0 ? percent((s.unrealized / s.cost) * 100) : "—"})
   - سود محقق‌شده از فروش‌ها: ${money(s.realized)}
   - سود نقدی دریافتی (DPS): ${money(s.paidDividend)} (مطالبات در انتظار: ${money(s.pendingDividend)})
-  - سود کل نماد: ${money(s.profit)} (${percent(s.profitPercent)})`;
+  - سود کل نماد: ${money(s.profit)} (${s.returnCapitalBase > 0 ? percent(s.profitPercent) : "—"})
+  - مخرج بازده نماد: ${money(s.returnCapitalBase)}؛ خریدهای ورود مجدد از مخرج حذف‌اند اما در تعداد و بهای تمام‌شده می‌مانند`;
   });
 
   // Recent transactions (up to 10)
@@ -102,10 +104,11 @@ ${
   stockLines.length > 0
     ? `[وضعیت سبد سهام بورس]
 - ارزش روز سهام بورس: ${money(bourseSummary?.currentValue || 0)}
-- بیشترین پول درگیر بورس (اوج مجموع بهای سهام موجود در پایان یک روز): ${money(bourseSummary?.peakOpenCost || 0)}${bourseSummary?.peakOpenCostDate ? `، پایان ${toPersianDate(bourseSummary.peakOpenCostDate)}` : ""}؛ چون ساعت واقعی سفارش‌ها ثبت نشده اوج میان‌روز را حدس نمی‌زنیم؛ این عدد آوردهٔ خالص نقدی یا ارزش بازار نیست
-- نسبت سود محقق‌شده (فروش‌ها + مجامع پرداخت‌شده) به بیشترین پول درگیر بورس: ${bourseSummary?.peakOpenCost ? percent(bourseSummary.realizedReturnPercent) : "—"}؛ سود محقق‌شده ${money(bourseSummary?.realizedProfit || 0)}
+- بیشترین پول درگیر بورس (اوج مجموع بهای سهام موجود در پایان یک روز): ${money(bourseSummary?.peakOpenCost || 0)}${bourseSummary?.peakOpenCostDate ? `، پایان ${toPersianDate(bourseSummary.peakOpenCostDate)}` : ""}؛ شاخص جداگانهٔ مواجهه است و ساعت واقعی سفارش‌ها برای حدس اوج میان‌روز ثبت نشده
+- مخرج بازده بورس: خریدهای سرمایهٔ تازه از بیرون ${money(bourseSummary?.returnCapitalBase || 0)}؛ خریدهای صریحاً ورود مجدد از سود/عواید از مخرج حذف‌اند، خریدهای قدیمیِ بدون برچسب سرمایهٔ تازه شمرده می‌شوند
+- نسبت سود محقق‌شده (فروش‌ها + مجامع پرداخت‌شده) به سرمایهٔ تازهٔ بیرونی: ${bourseSummary?.returnCapitalBase ? percent(bourseSummary.realizedReturnPercent) : "—"}؛ سود محقق‌شده ${money(bourseSummary?.realizedProfit || 0)}
 - نسبت سود قیمتی سهام موجود به بهای خرید همین سهام: ${bourseSummary?.currentCost ? percent(bourseSummary.currentProfitPercent) : "—"}؛ سود فعلی ${money(bourseSummary?.currentProfit || 0)}
-- نسبت سود کل (محقق‌شده + سود فعلی + مجامع در انتظار) به بیشترین پول درگیر بورس: ${bourseSummary?.peakOpenCost ? percent(bourseSummary.toDateReturnPercent) : "—"}؛ سود کل ${money(bourseSummary?.toDateProfit || 0)}؛ همان درصد کارت بورس در دارایی‌ها و نه بازده سالانه
+- نسبت سود کل (محقق‌شده + سود فعلی + مجامع در انتظار) به سرمایهٔ تازهٔ بیرونی: ${bourseSummary?.returnCapitalBase ? percent(bourseSummary.toDateReturnPercent) : "—"}؛ سود کل ${money(bourseSummary?.toDateProfit || 0)}؛ همان درصد کارت بورس در دارایی‌ها و نه بازده سالانه
 - سود نقدی مجامع پرداخت‌شده (DPS): ${money(bourseSummary?.paidDividends || 0)}
 - مانده سپرده نزد کارگزاری (حامی): ${money(bourseSummary?.hamiBalance || 0)}
 

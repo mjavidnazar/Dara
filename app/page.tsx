@@ -377,6 +377,7 @@ export default function App() {
           realizedProfit: stockSummary.realizedProfit,
           totalProfit: stockSummary.toDateProfit,
           profitPercent: stockSummary.toDateReturnPercent,
+          returnCapitalBase: stockSummary.returnCapitalBase,
         };
       }
       return metric;

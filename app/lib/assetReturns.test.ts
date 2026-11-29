@@ -44,6 +44,7 @@ test("a fully sold profitable asset uses all purchase costs, not its zero remain
   assert.equal(item.marketValue, 0);
   assert.equal(item.costBasis, 0);
   assert.equal(item.totalGrossBuys, 300);
+  assert.equal(item.returnCapitalBase, 300, "unmarked v1.0.7 purchases remain in the base");
   assert.equal(item.totalGrossSells, 450);
   assert.equal(item.realizedProfit, 150);
   assert.equal(item.unrealizedProfit, 0);
@@ -57,12 +58,13 @@ test("a fully sold profitable asset uses all purchase costs, not its zero remain
   assert.ok(markup.includes(`>${percent(50)}</span>`), "Assets card shows the corrected ratio");
   assert.ok(!markup.includes(">+۱۰۰٪</span>"), "Assets card must not fabricate a 100% gain");
   assert.ok(markup.includes(money(300)), "card explains the historical purchase denominator");
+  assert.ok(markup.includes(`مخرج درصد بازده: ${money(300)}`), "the card displays its return base");
   assert.match(markup, /<small>میانگین خرید موجودی<\/small><b>—<\/b>/,
     "a sold-out holding has no current average cost; historical purchases still define its return");
   assert.ok(markup.includes(money(150)), "realized profit is unchanged");
 });
 
-test("the Bourse asset badge equals ratio 3, using peak open stock cost rather than total purchases or current cost", () => {
+test("the Bourse asset badge equals ratio 3, using outside-capital buys rather than peak exposure", () => {
   const bourse: Asset = { ...tether, id: "bourse", name: "بورس", category: "بورس", currentPrice: 0 };
   const orders: StockOrder[] = [
     { id: "open-buy", symbol: "الف", type: "buy", quantity: 2, unitPrice: 100, totalPrice: 200, date: "2026-11-01" },
@@ -77,7 +79,8 @@ test("the Bourse asset badge equals ratio 3, using peak open stock cost rather t
   assert.equal(summary.purchases, 250);
   assert.equal(summary.currentCost, 100);
   assert.equal(summary.toDateProfit, 45); // 20 realized + 25 on the remaining share
-  assert.equal(summary.toDateReturnPercent, 22.5); // 45 / 200, not 45 / 250 or / 100
+  assert.equal(summary.returnCapitalBase, 250);
+  assert.equal(summary.toDateReturnPercent, 18); // 45 / 250; peak exposure remains 200
 
   // The page mirrors stockSummary onto the placeholder metric, but even a stale
   // metric must not make this badge disagree with ratio 3 in the stock desk.
@@ -93,7 +96,10 @@ test("the Bourse asset badge equals ratio 3, using peak open stock cost rather t
   assert.match(markup, /pill-badge positive[^>]*>/);
   assert.ok(markup.includes(money(summary.peakOpenCost)));
   assert.ok(markup.includes(toPersianDate(summary.peakOpenCostDate!)));
-  assert.match(markup, /همان نسبت سوم میزکار/);
+  assert.match(markup, /خریدهای سرمایهٔ تازه از بیرون/);
+  assert.ok(markup.includes(money(summary.returnCapitalBase)), "the badge explains its return denominator");
+  assert.ok(markup.includes(`مخرج درصد بازده: ${money(summary.returnCapitalBase)}`), "the Bourse card displays its return base");
+  assert.match(markup, /شاخص جداگانهٔ سرمایهٔ درگیر/);
   assert.doesNotMatch(markup, /سود کل بورس نسبت به جمع مبالغ خرید/);
   assert.ok(!markup.includes("جمع بهای خریدهای ثبت‌شده: ۰ تومان"), "no made-up zero denominator for stocks");
 });
