@@ -1,7 +1,7 @@
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import type { Asset, AssetMetric, PortfolioData, Transaction } from "./types";
-import { assetMode, money, percent, nf, toPersianDate, todayIso, safeNumber } from "./portfolio";
+import { assetMode, money, percent, nf, toPersianDate, todayIso, safeNumber, validIsoDate } from "./portfolio";
 import { analyzeCapital } from "./capitalReport";
 import { describeTransactionNote } from "./transactionDescriptions";
 import { VAZIRMATN_PDF_CSS } from "./pdfFonts";
@@ -204,13 +204,24 @@ export async function exportPortfolioPdf(
     pendingDividend: number;
   }>,
   totalValue: number,
-  totalProfit: number
+  totalProfit: number,
+  range: { from: string; to: string; returnBase: number } = { from: "", to: todayIso(), returnBase: 0 },
+  lifetimeTotalProfit: number = totalProfit,
 ): Promise<boolean> {
-  const dateStr = toPersianDate(todayIso());
+  const asOfDate = validIsoDate(range.to) ? range.to : todayIso();
+  const fromDate = validIsoDate(range.from) && range.from <= asOfDate ? range.from : "";
+  const isPeriodPdf = Boolean(fromDate);
+  const dateStr = fromDate
+    ? `${toPersianDate(fromDate)} تا ${toPersianDate(asOfDate)}`
+    : toPersianDate(asOfDate);
   const totalCostBasis = metrics.reduce((sum, m) => sum + safeNumber(m.costBasis), 0);
   const positiveAllocation = metrics.reduce((sum, m) => sum + Math.max(0, safeNumber(m.marketValue)), 0);
-  const totalRoi = totalCostBasis > 0 ? (totalProfit / totalCostBasis) * 100 : 0;
-  const capitalReport = analyzeCapital(data, totalValue, totalProfit);
+  // Period PDFs: the denominator is the range's opening value plus in-range outside capital.
+  const returnBase = isPeriodPdf ? Math.max(0, safeNumber(range.returnBase)) : totalCostBasis;
+  const totalRoi = returnBase > 0 ? (totalProfit / returnBase) * 100 : 0;
+  // The capital audit and historical indicators always use cumulative profit.
+  const historicalProfit = isPeriodPdf ? lifetimeTotalProfit : totalProfit;
+  const capitalReport = analyzeCapital(data, totalValue, historicalProfit, asOfDate);
   const confirmedDeposits = (capitalReport.initialCapital ?? 0) + capitalReport.additionalCapital;
   const confirmedRoi = capitalReport.isReliable && confirmedDeposits > 0
     ? (capitalReport.estimatedProfit / confirmedDeposits) * 100 : null;
@@ -421,13 +432,15 @@ export async function exportPortfolioPdf(
 
         <!-- KPI 2: Total Profit -->
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-top: 3.5px solid ${totalProfitFmt.color}; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
-          <div style="font-size: 11px; color: #64748b; font-weight: 600; margin-bottom: 6px;">مجموع سود / زیان کل</div>
+          <div style="font-size: 11px; color: #64748b; font-weight: 600; margin-bottom: 6px;">${isPeriodPdf ? "سود / زیان بازهٔ انتخابی" : "مجموع سود / زیان کل"}</div>
           <div style="font-size: 18px; font-weight: 900; color: ${totalProfitFmt.color}; margin-bottom: 4px; direction: ltr; text-align: right;">
             ${totalProfitFmt.text} تومان
           </div>
           <div style="font-size: 10.5px; display: flex; gap: 6px;">
             <span style="font-weight: 700; color: ${totalProfitFmt.color}; background: ${totalProfitFmt.bg}; padding: 2px 7px; border-radius: 4px; display: inline-block;">
-              ${confirmedRoi === null ? "سود موقت؛ بررسی صحت در ادامهٔ گزارش" : `بازده ساده روی آوردهٔ ثبت‌شده: ${percent(confirmedRoi)}`}
+              ${isPeriodPdf
+                ? `بازده ساده بازه: ${returnBase > 0 ? percent(totalRoi) : "—"}${returnBase > 0 ? ` (مبنا: ${money(returnBase)})` : ""}`
+                : confirmedRoi === null ? "سود موقت؛ بررسی صحت در ادامهٔ گزارش" : `بازده ساده روی آوردهٔ ثبت‌شده: ${percent(confirmedRoi)}`}
             </span>
           </div>
         </div>
@@ -514,7 +527,7 @@ export async function exportPortfolioPdf(
               <td style="padding: 12px 14px; text-align: left;">
                 <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
                   <span style="display: inline-block; font-size: 10px; font-weight: 700; color: ${totalProfitFmt.color}; background: ${totalProfitFmt.bg}; padding: 2px 6px; border-radius: 4px;">
-                    نسبت سود به بهای تمام‌شده: ${percent(totalRoi)}
+                    ${isPeriodPdf ? "بازده ساده بازه" : "نسبت سود به بهای تمام‌شده"}: ${returnBase > 0 ? percent(totalRoi) : "—"}
                   </span>
                   <span style="color: ${totalProfitFmt.color}; font-size: 12px; direction: ltr; font-weight: 800;">
                     ${totalProfitFmt.text}

@@ -80,8 +80,10 @@ import {
   transactionLabel,
   uid,
   validIsoDate,
+  isDateWithinRange,
 } from "../lib/portfolio";
 import type { PurchaseFundingBreakdown } from "../lib/portfolio";
+
 import type {
   Asset,
   AssetMetric,
@@ -153,6 +155,8 @@ export function DashboardView({
   totalValue,
   totalProfit,
   totalProfitPercent,
+  dateFrom = "",
+  dateTo = todayIso(),
   segments,
   stockSummary,
   cashAvailable,
@@ -165,6 +169,8 @@ export function DashboardView({
   onImportBackup,
 }: {
   data: PortfolioData;
+  dateFrom?: string;
+  dateTo?: string;
   metrics: AssetMetric[];
   timeline: Array<{ date: string; value: number; profit?: number }>;
   totalValue: number;
@@ -206,16 +212,19 @@ export function DashboardView({
     return dates.sort().reverse()[0] || null;
   }, [data.prices, data.stockPrices]);
 
+  const isPeriodView = Boolean(dateFrom);
+  // Activity lists are limited to the selected range; balances stay end-of-period snapshots.
   const recentTransactions = useMemo(
     () =>
       [...data.transactions]
+        .filter((tx) => isDateWithinRange(tx.date, dateFrom, dateTo))
         .sort((a, b) => (b.date || "").localeCompare(a.date || "") ||
           compareRowsWithinDay(data.settings.transactionDayOrder,
             { date: a.date, orderKey: ledgerRowKey("transaction", a.id) },
             { date: b.date, orderKey: ledgerRowKey("transaction", b.id) }) ||
           (b.createdAt || "").localeCompare(a.createdAt || ""))
         .slice(0, 5),
-    [data.transactions, data.settings.transactionDayOrder]
+    [data.transactions, data.settings.transactionDayOrder, dateFrom, dateTo]
   );
 
   const [timelineRange, setTimelineRange] = useState<ChartTimeRange>("all");
@@ -286,21 +295,21 @@ export function DashboardView({
           <div className="card-val-row">
             <h2>{money(totalValue)}</h2>
             {capitalReport.isReliable ? (
-              <span className={`pill-badge ${totalProfitPercent >= 0 ? "positive" : "negative"}`} title="نسبت سود به بهای تمام‌شده؛ نه بازدهی زمانی پول اولیه">{percent(totalProfitPercent)}</span>
+              <span className={`pill-badge ${totalProfitPercent >= 0 ? "positive" : "negative"}`} title={isPeriodView ? "بازدهی ساده و غیرسالانهٔ بازهٔ انتخابی؛ مبنا: ارزش آغازین + آوردهٔ بیرونی تأییدشدهٔ بازه" : "نسبت سود به بهای تمام‌شده؛ نه بازدهی زمانی پول اولیه"}>{percent(totalProfitPercent)}</span>
             ) : <span className="pill-badge neutral">ارزشِ نیازمند تطبیق</span>}
           </div>
           {capitalReport.isReliable && <div className="kpi-progress"><span style={{
             width: `${Math.min(100, Math.max(0, totalProfitPercent + 50))}%`,
             background: totalProfit >= 0 ? "#10b981" : "#ef4444",
           }} /></div>}
-          <p className="card-sub">{capitalReport.isReliable ? "نسبت سود به بهای تمام‌شده، نه بازدهی پول اولیه" : "اول منشأ سرمایه و ماندهٔ حساب‌ها را در گزارش گام‌به‌گام بررسی کنید."}</p>
+          <p className="card-sub">{isPeriodView ? `بازدهی بازهٔ ${toPersianDate(dateFrom)} تا ${toPersianDate(dateTo)} (ساده و غیرسالانه)` : capitalReport.isReliable ? "نسبت سود به بهای تمام‌شده، نه بازدهی پول اولیه" : "اول منشأ سرمایه و ماندهٔ حساب‌ها را در گزارش گام‌به‌گام بررسی کنید."}</p>
         </article>
 
         <article className="hero-card">
           <div className="card-label-with-info">
-            <span className="card-label">مجموع سود و زیان کل</span>
+            <span className="card-label">{isPeriodView ? "سود و زیان بازهٔ انتخابی" : "مجموع سود و زیان کل"}</span>
             <InfoButton
-              title="مجموع سود و زیان کل پورتفو"
+              title={isPeriodView ? "سود و زیان بازهٔ انتخابی" : "مجموع سود و زیان کل پورتفو"}
               formula="سود کل = مجموع سود/زیان محقق‌شده فروش‌ها + سود جاری دارایی‌های موجود (ارزش روز - بهای تمام‌شده) + سود مجامع سهام + سود واریزی حامی"
               description="جمع سود محاسبه‌شده از معاملات و ارزش روز؛ نبود هشدار داخلی، جای تأیید ارقام با صورت‌حساب‌ها را نمی‌گیرد."
               details={[
@@ -316,7 +325,7 @@ export function DashboardView({
             </h2>
           </div>
           <p className="card-sub">
-            {capitalReport.isReliable ? "سود محاسباتی از داده‌های ثبت‌شده؛ با صورت‌حساب‌ها تأیید کنید." : "عدد خامِ سود در جزئیات گزارش هست، اما هنوز نتیجهٔ قابل اتکا نیست."}
+            {isPeriodView ? "سود پایان بازه منهای سود پیش از شروع بازه؛ سود تاریخی در گزارش‌ها جداست." : capitalReport.isReliable ? "سود محاسباتی از داده‌های ثبت‌شده؛ با صورت‌حساب‌ها تأیید کنید." : "عدد خامِ سود در جزئیات گزارش هست، اما هنوز نتیجهٔ قابل اتکا نیست."}
           </p>
         </article>
 
@@ -665,6 +674,8 @@ export function StocksDashboardView({
   items,
   data,
   stockSummary,
+  breakEvenMode = false,
+  historicalItems,
   onSavePrices,
   onManagePrices,
   onSaveHamiInterest,
@@ -677,6 +688,8 @@ export function StocksDashboardView({
   items: StockSymbolMetric[];
   data: PortfolioData;
   stockSummary: BourseSummary;
+  breakEvenMode?: boolean;
+  historicalItems?: StockSymbolMetric[];
   onSavePrices: (updates: StockPrice[]) => void;
   onManagePrices: () => void;
   onSaveHamiInterest: (amount: number, date: string, note: string) => void;
@@ -1130,12 +1143,13 @@ export function StocksDashboardView({
                   onSort={handleActiveSort}
                   label="تعداد سهم"
                 />
+                {breakEvenMode && <th>میانگین خرید (معاملات ثبت‌شده)</th>}
                 <SortableHeader<ActiveStockSortKey>
                   field="average"
                   currentField={activeSortKey}
                   direction={activeSortDir}
                   onSort={handleActiveSort}
-                  label="میانگین خرید"
+                  label={breakEvenMode ? "قیمت سر به سر" : "میانگین خرید"}
                 />
                 <SortableHeader<ActiveStockSortKey>
                   field="price"
@@ -1178,7 +1192,7 @@ export function StocksDashboardView({
             <tbody>
               {sortedCurrentStocks.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="empty-state">
+                  <td colSpan={breakEvenMode ? 10 : 9} className="empty-state">
                     در حال حاضر سهام فعالی در پورتفوی شما وجود ندارد.
                   </td>
                 </tr>
@@ -1189,6 +1203,9 @@ export function StocksDashboardView({
                       <b className="stock-symbol">{item.symbol}</b>
                     </td>
                     <td>{nf.format(item.quantity)}</td>
+                    {breakEvenMode && (
+                      <td>{money(historicalItems?.find((h) => h.symbol === item.symbol)?.average ?? 0)}</td>
+                    )}
                     <td>{money(item.average)}</td>
                     <td>
                       <b>{money(item.price)}</b>
@@ -1969,9 +1986,18 @@ export function StocksDashboardView({
   );
 }
 
+/** Average purchase cost from the full recorded history, independent of the selected period. */
+function historicalAverageCost(historicalMetrics: AssetMetric[] | undefined, assetId: string): number {
+  return historicalMetrics?.find((metric) => metric.asset.id === assetId)?.averageCost ?? 0;
+}
+
 export function AssetsView({
   metrics,
   stockSummary,
+  dateFrom = "",
+  dateTo = todayIso(),
+  breakEvenMode = false,
+  historicalMetrics,
   onAdd,
   onEdit,
   onQuickTx,
@@ -1985,6 +2011,10 @@ export function AssetsView({
 }: {
   metrics: AssetMetric[];
   stockSummary: BourseSummary;
+  dateFrom?: string;
+  dateTo?: string;
+  breakEvenMode?: boolean;
+  historicalMetrics?: AssetMetric[];
   onAdd: () => void;
   onEdit?: (asset: Asset) => void;
   onQuickTx?: (asset: Asset) => void;
@@ -2186,8 +2216,23 @@ export function AssetsView({
                   </div>
                   {mode !== "cash" && (
                     <div>
-                      <small>میانگین خرید موجودی</small>
+                      <small>{breakEvenMode ? "میانگین خرید (معاملات ثبت‌شده)" : "میانگین خرید موجودی"}</small>
+                      <b>{(() => {
+                        const average = breakEvenMode ? historicalAverageCost(historicalMetrics, item.asset.id) : item.averageCost;
+                        return item.quantity > 0 && average > 0 ? money(average) : "—";
+                      })()}</b>
+                    </div>
+                  )}
+                  {breakEvenMode && mode !== "cash" && !isBourse && (
+                    <div>
+                      <small>قیمت سر به سر هر واحد</small>
                       <b>{item.quantity > 0 && item.averageCost > 0 ? money(item.averageCost) : "—"}</b>
+                    </div>
+                  )}
+                  {breakEvenMode && mode !== "cash" && !isBourse && (
+                    <div>
+                      <small>ارزش سر به سر موجودی</small>
+                      <b>{money(Math.max(0, item.averageCost) * Math.max(0, item.quantity))}</b>
                     </div>
                   )}
                   {mode !== "cash" && (
@@ -2197,7 +2242,7 @@ export function AssetsView({
                     </div>
                   )}
                   <div>
-                    <small>سود / زیان کل</small>
+                    <small>{dateFrom ? "سود / زیان بازه" : "سود / زیان کل"}</small>
                     <b className={item.totalProfit >= 0 ? "positive-text" : "negative-text"}>
                       {signedMoney(item.totalProfit)}
                     </b>
@@ -2206,7 +2251,7 @@ export function AssetsView({
 
                 {mode !== "cash" && (
                   <small style={{ display: "block", color: "var(--muted)", fontSize: "10px", marginTop: "8px" }}>
-                    مخرج درصد بازده: {money(isBourse ? stockSummary.returnCapitalBase : item.returnCapitalBase)}
+                    {dateFrom ? `مبنای بازدهٔ بازه ${toPersianDate(dateFrom)} تا ${toPersianDate(dateTo)}` : "مخرج درصد بازده"}: {money(isBourse ? stockSummary.returnCapitalBase : item.returnCapitalBase)}
                   </small>
                 )}
 
@@ -4500,9 +4545,13 @@ function AssetPerformanceDetailRow({
 export function ReportsView({
   data,
   metrics,
+  lifetimeMetrics,
+  lifetimeTotalProfit,
+  periodSummary,
+  periodCapital,
+  periodProfit,
   timeline,
   totalValue,
-  totalProfit,
   segments,
   capitalReport,
   onResolveIssue,
@@ -4513,9 +4562,13 @@ export function ReportsView({
 }: {
   data?: PortfolioData;
   metrics: AssetMetric[];
+  lifetimeMetrics: AssetMetric[];
+  lifetimeTotalProfit: number;
+  periodSummary?: { from: string; to: string; profit: number; returnBase: number; percent: number } | null;
+  periodCapital?: { initialCapital: number; additionalCapital: number; withdrawals: number } | null;
+  periodProfit?: number | null;
   timeline: Array<{ date: string; value: number; profit?: number }>;
   totalValue: number;
-  totalProfit: number;
   segments: Array<{ label: string; value: number; color: string }>;
   capitalReport: CapitalReport;
   onResolveIssue: (target: AuditTarget) => void;
@@ -4666,13 +4719,15 @@ export function ReportsView({
     [monthlyFlows]
   );
   const reportOverview = useMemo(
-    () => calculateReportOverview(metrics, capitalReport, totalValue, totalProfit),
-    [metrics, capitalReport, totalValue, totalProfit]
+    () => (periodCapital
+      ? calculateReportOverview(metrics, { ...capitalReport, ...periodCapital }, totalValue, periodProfit ?? 0)
+      : calculateReportOverview(lifetimeMetrics, capitalReport, totalValue, lifetimeTotalProfit)),
+    [metrics, periodCapital, periodProfit, lifetimeMetrics, capitalReport, totalValue, lifetimeTotalProfit]
   );
 
   return (
     <div className="view-container">
-      <ReportOverviewPanel overview={reportOverview} report={capitalReport} />
+      <ReportOverviewPanel overview={reportOverview} report={periodCapital ? { ...capitalReport, ...periodCapital } : capitalReport} />
       <CapitalHealthPanel
         report={capitalReport}
         data={data}
@@ -4700,6 +4755,20 @@ export function ReportsView({
           </div>
         )}
         <section className="hero-metrics">
+        {periodSummary && (
+          <article className="hero-card" data-report-period="summary">
+            <div className="card-label-with-info">
+              <span className="card-label">سود و بازدهی بازهٔ انتخابی</span>
+            </div>
+            <h2 className={periodSummary.profit >= 0 ? "positive-text" : "negative-text"}>
+              {signedMoney(periodSummary.profit)}
+            </h2>
+            <p className="card-sub">
+              بازدهی ساده (غیرسالانه) {percent(periodSummary.percent)} · مبنا: ارزش آغازین + آوردهٔ بیرونی بازه ({money(periodSummary.returnBase)})
+              <br />بازهٔ {toPersianDate(periodSummary.from)} تا {toPersianDate(periodSummary.to)}
+            </p>
+          </article>
+        )}
         <article className="hero-card">
           <div className="card-label-with-info">
             <span className="card-label">ارزش کل سبد سرمایه‌گذاری</span>
@@ -4722,8 +4791,8 @@ export function ReportsView({
               description="سود محاسباتی بر اساس داده‌های موجود؛ تا زمانی که گزارش سرمایه هشدار دارد، قابل اتکا به‌عنوان سود نهایی نیست."
             />
           </div>
-          <h2 className={capitalReport.isReliable ? (totalProfit >= 0 ? "positive-text" : "negative-text") : ""}>
-            {capitalReport.isReliable ? signedMoney(totalProfit) : "هنوز تأیید نشده"}
+          <h2 className={capitalReport.isReliable ? (lifetimeTotalProfit >= 0 ? "positive-text" : "negative-text") : ""}>
+            {capitalReport.isReliable ? signedMoney(lifetimeTotalProfit) : "هنوز تأیید نشده"}
           </h2>
           <p className="card-sub">{capitalReport.isReliable ? "شامل رشد دارایی‌ها، فروش و مجامع؛ نیازمند تأیید با اسناد." : "ابتدا دو گام بالا را انجام دهید؛ عدد خام در جزئیات محاسبه موجود است."}</p>
         </article>

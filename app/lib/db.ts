@@ -1,6 +1,6 @@
 "use client";
 
-import type { PortfolioData, PurchaseCapitalType } from "./types";
+import type { CarryOverRow, PortfolioData, PortfolioPeriod, PurchaseCapitalType } from "./types";
 import { sanitizeTransactionDayOrder } from "./transactionDayOrder";
 
 const LOCAL_STORAGE_KEY = "dara_portfolio_state_v4";
@@ -20,6 +20,39 @@ function hasLocalStorage(): boolean {
   } catch {
     return false;
   }
+}
+
+const isIsoDay = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+function sanitizePeriods(raw: unknown): PortfolioPeriod[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item: any) => item && typeof item === "object" && typeof item.id === "string" && isIsoDay(item.from))
+    .map((item: any): PortfolioPeriod => {
+      const carry = Array.isArray(item.carryOver)
+        ? item.carryOver
+            .filter((row: any) => row && typeof row === "object" && typeof row.key === "string")
+            .map((row: any): CarryOverRow => ({
+              key: String(row.key),
+              kind: row.kind === "stock" ? "stock" : "asset",
+              assetId: row.assetId ? String(row.assetId) : undefined,
+              symbol: row.symbol ? String(row.symbol) : undefined,
+              label: String(row.label || ""),
+              quantity: Math.max(0, Number(row.quantity) || 0),
+              price: Math.max(0, Number(row.price) || 0),
+            }))
+        : undefined;
+      return {
+        id: String(item.id),
+        label: String(item.label || ""),
+        from: item.from,
+        to: isIsoDay(item.to) ? item.to : undefined,
+        carryOver: carry,
+        createdAt: String(item.createdAt || ""),
+      };
+    })
+    .sort((a, b) => a.from.localeCompare(b.from));
 }
 
 export function sanitizePortfolioData(data: unknown): PortfolioData | null {
@@ -111,6 +144,7 @@ export function sanitizePortfolioData(data: unknown): PortfolioData | null {
           }))
       : [],
     stockDividends: Array.isArray(raw.stockDividends) ? raw.stockDividends : [],
+    periods: sanitizePeriods(raw.periods),
     settings: {
       seeded: Boolean(raw.settings?.seeded),
       sampleCleared: Boolean(raw.settings?.sampleCleared),

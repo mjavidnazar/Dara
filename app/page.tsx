@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   HardDrive,
   Landmark,
+  CalendarRange,
   Menu,
   Moon,
   MoreHorizontal,
@@ -65,7 +66,22 @@ import {
   transactionLabel,
   uid,
   validIsoDate,
+  calculatePeriodPerformance,
 } from "./lib/portfolio";
+import { ALL_PERIODS, CarryOverDialog, PeriodToolbar } from "./components/PeriodToolbar";
+import { PeriodsView } from "./components/PeriodsView";
+import {
+  addDays,
+  newPeriodId,
+  openPeriod,
+  periodDataset,
+  periodLabel,
+  proposeCarryOver,
+  sortedPeriods,
+  transactionsInPeriod,
+  validatePeriodClose,
+  validatePeriodStart,
+} from "./lib/periods";
 import { isPortfolioBackup, preparePortfolioData } from "./lib/restore";
 import { analyzeCapital } from "./lib/capitalReport";
 import type { AuditTarget } from "./lib/capitalReport";
@@ -76,15 +92,18 @@ import { appendAssetPrices, appendStockPrices, editAssetPrice, editStockPrice } 
 import { exportPortfolioPdf } from "./lib/pdfExport";
 import type {
   Asset,
+  AssetMetric,
   PortfolioData,
   PriceHistory,
   StockDividend,
   StockOrder,
   StockPrice,
+  StockSymbolMetric,
   Transaction,
+  CarryOverRow,
 } from "./lib/types";
 
-type View = "dashboard" | "stocks" | "assets" | "transactions" | "reports" | "backup";
+type View = "dashboard" | "stocks" | "assets" | "transactions" | "reports" | "periods" | "backup";
 type Toast = { message: string; kind: "success" | "error" };
 
 function cleanDigits(value: unknown): number {
@@ -202,12 +221,14 @@ function exportCsv(data: PortfolioData) {
 
 async function exportPdfReport(
   data: PortfolioData,
-  metrics: any[],
-  stockData: any[],
+  metrics: AssetMetric[],
+  stockData: StockSymbolMetric[],
   totalValue: number,
-  totalProfit: number
+  totalProfit: number,
+  range: { from: string; to: string; returnBase: number },
+  lifetimeTotalProfit: number,
 ) {
-  return await exportPortfolioPdf(data, metrics, stockData, totalValue, totalProfit);
+  return await exportPortfolioPdf(data, metrics, stockData, totalValue, totalProfit, range, lifetimeTotalProfit);
 }
 
 const themeListeners = new Set<() => void>();
@@ -236,6 +257,26 @@ function subscribeTheme(callback: () => void) {
 
 function notifyThemeChange() {
   themeListeners.forEach((listener) => listener());
+}
+
+/** The Bourse row shows the live stock sub-portfolio totals, as in the lifetime view. */
+function withBourseSummary(
+  metrics: AssetMetric[],
+  summary: ReturnType<typeof calculateBourseSummary>,
+): AssetMetric[] {
+  return metrics.map((metric) => {
+    if (metric.asset?.name !== "بورس") return metric;
+    return {
+      ...metric,
+      marketValue: summary.currentValue,
+      costBasis: summary.currentCost,
+      unrealizedProfit: summary.unrealizedProfit,
+      realizedProfit: summary.realizedProfit,
+      totalProfit: summary.toDateProfit,
+      profitPercent: summary.toDateReturnPercent,
+      returnCapitalBase: summary.returnCapitalBase,
+    };
+  });
 }
 
 export default function App() {
@@ -335,87 +376,213 @@ export default function App() {
     window.setTimeout(() => setToast(null), 3500);
   };
 
+  // Selected return period. An empty `from` means lifetime. Values, positions and
+  // balances are always end-of-period snapshots; the date before `from` is the opening.
+  // Defined periods are the only return windows. "all" is the lifetime history up to today.
+  const periods = useMemo(() => sortedPeriods(data.periods ?? []), [data.periods]);
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>(ALL_PERIODS);
+  const selectedPeriod = periods.find((period) => period.id === selectedPeriodId);
+  const asOfDate = selectedPeriod?.to ?? todayIso();
+  const fromDate = selectedPeriod ? selectedPeriod.from : "";
+  // Carried holdings re-enter the period at break-even; other periods use their snapshot opening.
+  const periodData = useMemo(
+    () => (selectedPeriod ? periodDataset(data, selectedPeriod) : data),
+    [data, selectedPeriod]
+  );
+  const activityData = useMemo(
+    () => (selectedPeriod
+      ? {
+          ...data,
+          transactions: transactionsInPeriod(data.transactions, selectedPeriod),
+          stockOrders: transactionsInPeriod(data.stockOrders, selectedPeriod),
+        }
+      : data),
+    [data, selectedPeriod]
+  );
+  const [carryDialog, setCarryDialog] = useState<
+    | null
+    | { mode: "close"; closeDate: string; rows: CarryOverRow[] }
+    | { mode: "review"; periodId: string; rows: CarryOverRow[] }
+  >(null);
+
+  const handleStartFirstPeriod = (from: string) => {
+    const error = validatePeriodStart(periods, from);
+    if (error) return notify(error, "error");
+    const id = newPeriodId();
+    setData((prev) => ({
+      ...prev,
+      periods: [...sortedPeriods(prev.periods ?? []), { id, label: periodLabel(0), from, createdAt: new Date().toISOString() }],
+    }));
+    setSelectedPeriodId(id);
+    notify("دوره تعریف شد.");
+  };
+
+  const handleRenamePeriod = (periodId: string, label: string) => {
+    setData((prev) => ({
+      ...prev,
+      periods: (prev.periods ?? []).map((period) => (period.id === periodId ? { ...period, label } : period)),
+    }));
+    notify("نام دوره ذخیره شد.");
+  };
+
+  const handleReviewCarry = (periodId: string) => {
+    const period = periods.find((item) => item.id === periodId);
+    if (!period?.carryOver) return;
+    setCarryDialog({ mode: "review", periodId, rows: period.carryOver });
+  };
+
+  const handleRequestClose = (closeDate: string) => {
+    const error = validatePeriodClose(periods, closeDate);
+    if (error) return notify(error, "error");
+    setCarryDialog({ mode: "close", closeDate, rows: proposeCarryOver(data, closeDate) });
+  };
+
+  const handleConfirmCarry = (rows: CarryOverRow[]) => {
+    if (!carryDialog) return;
+    if (carryDialog.mode === "close") {
+      const { closeDate } = carryDialog;
+      const newId = newPeriodId();
+      setData((prev) => {
+        const list = sortedPeriods(prev.periods ?? []);
+        const open = openPeriod(list);
+        if (!open) return prev;
+        const closed = list.map((period) => (period.id === open.id ? { ...period, to: closeDate } : period));
+        return {
+          ...prev,
+          periods: [
+            ...closed,
+            {
+              id: newId,
+              label: periodLabel(list.length),
+              from: addDays(closeDate, 1),
+              carryOver: rows,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        };
+      });
+      setSelectedPeriodId(newId);
+      notify("دوره بسته شد و دارایی‌های انتقالی ثبت شد.");
+    } else {
+      const { periodId } = carryDialog;
+      setData((prev) => ({
+        ...prev,
+        periods: (prev.periods ?? []).map((period) => (period.id === periodId ? { ...period, carryOver: rows } : period)),
+      }));
+      notify("دارایی‌های انتقالی به‌روزرسانی شد.");
+    }
+    setCarryDialog(null);
+  };
+
   // Allocate all recorded asset and stock sale proceeds once across the portfolio.
   const purchaseFundingAllocation = useMemo(
-    () => buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, todayIso()).byPurchase,
-    [data.assets, data.transactions, data.stockOrders]
+    () => buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, asOfDate).byPurchase,
+    [data.assets, data.transactions, data.stockOrders, asOfDate]
   );
 
-  // Portfolio calculations
+  // Lifetime snapshot at the range end. Earlier history is kept so holdings have their true cost.
   const rawMetrics = useMemo(
-    () => metricsAt(data.assets, data.transactions, data.prices, undefined, purchaseFundingAllocation),
-    [data.assets, data.transactions, data.prices, purchaseFundingAllocation]
+    () => metricsAt(
+      data.assets, data.transactions, data.prices, asOfDate,
+      purchaseFundingAllocation, asOfDate >= todayIso()
+    ),
+    [data.assets, data.transactions, data.prices, asOfDate, purchaseFundingAllocation]
   );
 
   const currentOrders = useMemo(
-    () => data.stockOrders.filter((order) => validIsoDate(order.date) && order.date <= todayIso() && hasValidStockOrder(order)),
-    [data.stockOrders]
+    () => data.stockOrders.filter((order) => validIsoDate(order.date) && order.date <= asOfDate && hasValidStockOrder(order)),
+    [data.stockOrders, asOfDate]
   );
-  const stockData = useMemo(
-    () => stockMetrics(
-      currentOrders,
-      data.stockPrices.filter((price) => price.date <= todayIso()),
-      data.stockDividends.filter((dividend) => dividend.date <= todayIso()),
-      purchaseFundingAllocation
+  const lifetimeStockData = useMemo(
+    () => stockMetrics(currentOrders, data.stockPrices, data.stockDividends, purchaseFundingAllocation, asOfDate),
+    [currentOrders, data.stockPrices, data.stockDividends, purchaseFundingAllocation, asOfDate]
+  );
+  const lifetimeStockSummary = useMemo(
+    () => calculateBourseSummary(
+      lifetimeStockData, currentOrders, data.assets, data.transactions, data.prices,
+      purchaseFundingAllocation, asOfDate
     ),
-    [currentOrders, data.stockPrices, data.stockDividends, purchaseFundingAllocation]
+    [lifetimeStockData, currentOrders, data.assets, data.transactions, data.prices, purchaseFundingAllocation, asOfDate]
   );
 
-  const stockSummary = useMemo(
-    () =>
-      calculateBourseSummary(
-        stockData,
-        currentOrders,
-        data.assets,
-        data.transactions,
-        data.prices,
-        purchaseFundingAllocation
-      ),
-    [stockData, currentOrders, data.assets, data.transactions, data.prices, purchaseFundingAllocation]
-  );
+  // The Bourse asset row carries live stock values; other assets keep their snapshot values.
+  const lifetimeMetrics = useMemo(() => rawMetrics.map((metric) => {
+    if (metric.asset?.name !== "بورس") return metric;
+    return {
+      ...metric,
+      marketValue: lifetimeStockSummary.currentValue,
+      costBasis: lifetimeStockSummary.currentCost,
+      unrealizedProfit: lifetimeStockSummary.unrealizedProfit,
+      realizedProfit: lifetimeStockSummary.realizedProfit,
+      totalProfit: lifetimeStockSummary.toDateProfit,
+      profitPercent: lifetimeStockSummary.toDateReturnPercent,
+      returnCapitalBase: lifetimeStockSummary.returnCapitalBase,
+    };
+  }), [rawMetrics, lifetimeStockSummary]);
 
-  // Replace Bourse asset in presentation metrics with live stock portfolio values
-  const presentationMetrics = useMemo(() => {
-    return rawMetrics.map((metric) => {
-      if (metric.asset?.name === "بورس") {
-        return {
-          ...metric,
-          marketValue: stockSummary.currentValue,
-          costBasis: stockSummary.currentCost,
-          unrealizedProfit: stockSummary.unrealizedProfit,
-          realizedProfit: stockSummary.realizedProfit,
-          totalProfit: stockSummary.toDateProfit,
-          profitPercent: stockSummary.toDateReturnPercent,
-          returnCapitalBase: stockSummary.returnCapitalBase,
-        };
-      }
-      return metric;
-    });
-  }, [rawMetrics, stockSummary]);
+  // Period performance = closing snapshot − opening snapshot (day before `fromDate`).
+  const periodPerformance = useMemo(
+    () => (fromDate ? calculatePeriodPerformance(periodData, fromDate, asOfDate, selectedPeriod?.carryOver) : null),
+    [periodData, fromDate, asOfDate, selectedPeriod]
+  );
+  const presentationMetrics = useMemo(
+    () => (periodPerformance
+      ? withBourseSummary(periodPerformance.metrics, periodPerformance.stockSummary)
+      : lifetimeMetrics),
+    [periodPerformance, lifetimeMetrics]
+  );
+  const stockData = periodPerformance?.stockMetrics ?? lifetimeStockData;
+  const stockSummary = periodPerformance?.stockSummary ?? lifetimeStockSummary;
 
   const totalValue = useMemo(
     () => presentationMetrics.reduce((sum, item) => sum + item.marketValue, 0),
     [presentationMetrics]
   );
-
-  const totalProfit = useMemo(
-    () => presentationMetrics.reduce((sum, item) => sum + item.totalProfit, 0),
-    [presentationMetrics]
+  // Historical (lifetime) figures: used for capital health and the historical indicators.
+  const lifetimeValue = useMemo(
+    () => lifetimeMetrics.reduce((sum, item) => sum + item.marketValue, 0),
+    [lifetimeMetrics]
   );
-
+  const lifetimeTotalProfit = useMemo(
+    () => lifetimeMetrics.reduce((sum, item) => sum + item.totalProfit, 0),
+    [lifetimeMetrics]
+  );
   const totalCost = useMemo(() => {
-    const sumCost = presentationMetrics.reduce((sum, item) => sum + Math.max(0, item.costBasis), 0);
-    return sumCost > 0 ? sumCost : Math.max(0, totalValue - totalProfit);
-  }, [presentationMetrics, totalValue, totalProfit]);
+    const sumCost = lifetimeMetrics.reduce((sum, item) => sum + Math.max(0, item.costBasis), 0);
+    return sumCost > 0 ? sumCost : Math.max(0, lifetimeValue - lifetimeTotalProfit);
+  }, [lifetimeMetrics, lifetimeValue, lifetimeTotalProfit]);
 
+  // Selected-period profit and simple (non-annualized) return on opening value + in-range outside capital.
+  const totalProfit = periodPerformance?.totalProfit ?? lifetimeTotalProfit;
+  const totalReturnBase = periodPerformance ? periodPerformance.totalReturnBase : totalCost;
+  const totalProfitPercent = totalReturnBase > 0 ? (totalProfit / totalReturnBase) * 100 : 0;
+
+  // Capital health stays cumulative and independent of the selected return period.
   const capitalReport = useMemo(
-    () => analyzeCapital(data, totalValue, totalProfit),
-    [data, totalValue, totalProfit]
+    () => analyzeCapital(data, lifetimeValue, lifetimeTotalProfit, asOfDate),
+    [data, lifetimeValue, lifetimeTotalProfit, asOfDate]
   );
   const auditDividend = data.stockDividends.find((dividend) => dividend.id === auditDividendId);
-  // This badge is a cost-basis ratio, NOT the owner's initial invested capital.
-  const totalProfitPercent = totalCost > 0 ? (totalProfit / totalCost) * 100 : 0;
+  const periodSummary = periodPerformance
+    ? {
+        from: fromDate,
+        to: asOfDate,
+        profit: periodPerformance.totalProfit,
+        returnBase: periodPerformance.totalReturnBase,
+        percent: totalProfitPercent,
+      }
+    : null;
 
+  // Reports for the selected period: capital figures come from the period's opening and in-range flows.
+  const periodCapital = useMemo(() => {
+    if (!periodPerformance || !selectedPeriod) return null;
+    const opening = periodPerformance.openingValue;
+    const fresh = Math.max(0, periodPerformance.totalReturnBase - Math.max(0, opening));
+    const withdrawals = transactionsInPeriod(data.transactions, selectedPeriod)
+      .filter((tx) => tx.kind === "capital_out")
+      .reduce((sum, tx) => sum + Math.max(0, Number(tx.totalPrice) || 0), 0);
+    return { initialCapital: Math.max(0, opening), additionalCapital: fresh, withdrawals };
+  }, [periodPerformance, selectedPeriod, data.transactions]);
   const assetSegments = useMemo(
     () =>
       presentationMetrics
@@ -429,6 +596,11 @@ export default function App() {
   );
 
   const timeline = useMemo(() => portfolioTimeline(data), [data]);
+  const periodTimeline = useMemo(() => {
+    if (!selectedPeriod) return timeline;
+    return timeline.filter((point) => point.date >= selectedPeriod.from && point.date <= asOfDate);
+  }, [timeline, selectedPeriod, asOfDate]);
+
 
   const hamiMetric = presentationMetrics.find((m) => m.asset?.name?.includes("حامی"));
   const kianMetric = presentationMetrics.find((m) => m.asset?.name?.includes("کیان"));
@@ -455,7 +627,9 @@ export default function App() {
         presentationMetrics,
         stockData,
         totalValue,
-        totalProfit
+        totalProfit,
+        { from: fromDate, to: asOfDate, returnBase: totalReturnBase },
+        lifetimeTotalProfit
       );
       if (ok) {
         notify("فایل PDF گزارش پورتفو با موفقیت دانلود شد.");
@@ -636,6 +810,7 @@ export default function App() {
     { id: "assets" as View, label: "دارایی‌ها", icon: WalletCards },
     { id: "transactions" as View, label: "معاملات", icon: ArrowDownLeft },
     { id: "reports" as View, label: "گزارش‌ها", icon: Landmark },
+    { id: "periods" as View, label: "دوره‌ها", icon: CalendarRange },
     { id: "backup" as View, label: "پشتیبان‌گیری", icon: HardDrive },
   ];
 
@@ -769,6 +944,27 @@ export default function App() {
           </div>
         </header>
 
+        {view !== "backup" && (
+          <PeriodToolbar
+            periods={periods}
+            selectedId={selectedPeriodId}
+            onSelect={setSelectedPeriodId}
+          />
+        )}
+        {carryDialog && (
+          <CarryOverDialog
+            key={carryDialog.mode === "close" ? `close-${carryDialog.closeDate}` : `review-${carryDialog.periodId}`}
+            title={carryDialog.mode === "close" ? "انتقال دارایی‌ها به دوره بعد" : "دارایی‌های انتقالی دوره"}
+            description={carryDialog.mode === "close"
+              ? `دارایی‌ها در پایان ${toPersianDate(carryDialog.closeDate)} با قیمت سر به سر وارد دورهٔ بعد می‌شوند. مقدار، موجودی یا قیمت روز را در صورت نیاز اصلاح کنید.`
+              : "مبنای ورود هر دارایی به دوره، ارزش آن در پایان دورهٔ قبل است. با تغییر مقدار یا قیمت، مبنا و سود دوره به‌روز می‌شود."}
+            initialRows={carryDialog.rows}
+            confirmLabel={carryDialog.mode === "close" ? "تأیید و ورود به دوره بعد" : "ذخیرهٔ تغییرات"}
+            onCancel={() => setCarryDialog(null)}
+            onConfirm={handleConfirmCarry}
+          />
+        )}
+
         <div className="page-content">
           {view === "dashboard" && (
             <DashboardView
@@ -778,6 +974,8 @@ export default function App() {
               totalValue={totalValue}
               totalProfit={totalProfit}
               totalProfitPercent={totalProfitPercent}
+              dateFrom={fromDate}
+              dateTo={asOfDate}
               segments={assetSegments}
               stockSummary={stockSummary}
               cashAvailable={{
@@ -801,6 +999,8 @@ export default function App() {
               items={stockData}
               data={data}
               stockSummary={stockSummary}
+              breakEvenMode={Boolean(selectedPeriod?.carryOver)}
+              historicalItems={lifetimeStockData}
               onManagePrices={() => { setStockPriceFocusId(null); setStockPriceModal(true); }}
               onSavePrices={(updates: StockPrice[]) => {
                 setData((prev) => appendStockPrices(prev, updates));
@@ -886,6 +1086,10 @@ export default function App() {
             <AssetsView
               metrics={presentationMetrics}
               stockSummary={stockSummary}
+              dateFrom={fromDate}
+              dateTo={asOfDate}
+              breakEvenMode={Boolean(selectedPeriod?.carryOver)}
+              historicalMetrics={lifetimeMetrics}
               onAdd={() => {
                 setEditingAsset(null);
                 setAssetModal(true);
@@ -937,7 +1141,7 @@ export default function App() {
 
           {view === "transactions" && (
             <TransactionsView
-              data={data}
+              data={activityData}
               capitalReport={capitalReport}
               onShowReport={() => setView("reports")}
               onAdd={() => {
@@ -972,11 +1176,15 @@ export default function App() {
 
           {view === "reports" && (
             <ReportsView
-              data={data}
+              data={activityData}
               metrics={presentationMetrics}
-              timeline={timeline}
+              lifetimeMetrics={lifetimeMetrics}
+              lifetimeTotalProfit={lifetimeTotalProfit}
+              periodSummary={periodSummary}
+              periodCapital={periodCapital}
+              periodProfit={periodPerformance?.totalProfit ?? null}
+              timeline={periodTimeline}
               totalValue={totalValue}
-              totalProfit={totalProfit}
               segments={assetSegments}
               capitalReport={capitalReport}
               onResolveIssue={resolveAuditIssue}
@@ -984,6 +1192,18 @@ export default function App() {
               onPdf={handlePortfolioPdf}
               onShowTransactions={() => setView("transactions")}
               onViewAssetTransactions={(asset: Asset, focusId?: string) => { setViewingTxFocusId(focusId); setViewingTxAsset(asset); }}
+            />
+          )}
+
+          {view === "periods" && (
+            <PeriodsView
+              periods={periods}
+              selectedId={selectedPeriodId}
+              onSelect={setSelectedPeriodId}
+              onStartFirst={handleStartFirstPeriod}
+              onRequestClose={handleRequestClose}
+              onReviewCarry={handleReviewCarry}
+              onRename={handleRenamePeriod}
             />
           )}
 

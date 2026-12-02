@@ -11,6 +11,7 @@ import type {
   StockPrice,
   StockSymbolMetric,
   Transaction,
+  CarryOverRow,
 } from "./types";
 
 export const nf = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
@@ -152,6 +153,13 @@ export function toPersianDate(iso: string) {
   const date = new Date(`${iso}T12:00:00`);
   const j = toJalaali(date);
   return `${persianDatePart(j.jy)}/${persianDatePart(j.jm, 2)}/${persianDatePart(j.jd, 2)}`;
+}
+
+/** Inclusive date-range check; an empty `from` means no lower bound. */
+export function isDateWithinRange(date: string | undefined, from = "", to = todayIso()): boolean {
+  if (!validIsoDate(date)) return false;
+  if (from && validIsoDate(from) && date < from) return false;
+  return !validIsoDate(to) || date <= to;
 }
 
 export function todayIso() {
@@ -302,6 +310,7 @@ export function metricsAt(
   prices: PriceHistory[] = [],
   until?: string,
   fundingAllocation?: PurchaseFundingMap,
+  allowCurrentPriceFallback = true,
 ): AssetMetric[] {
   const asOf = until ?? todayIso();
   const fundingByPurchase = fundingAllocation ??
@@ -347,7 +356,10 @@ export function metricsAt(
 
     const latestPrice = latestAssetPrice(prices, asset.id, asOf);
     const historicalPrice = latestPrice?.price;
-    const currentPrice = safeNumber(historicalPrice ?? asset.currentPrice);
+    // Past snapshots must never borrow today's undated quote: fall back to the last trade price.
+    const transactionPriceFallback = list.length ? safeNumber(list[list.length - 1].unitPrice) : 0;
+    const currentPrice = safeNumber(historicalPrice ??
+      (allowCurrentPriceFallback ? asset.currentPrice : transactionPriceFallback));
 
     const netInvested = list.reduce(
       (sum, tx) => sum + (tx.type === "buy" ? safeNumber(tx.totalPrice) : -safeNumber(tx.totalPrice)),
@@ -501,8 +513,8 @@ export function stockMetrics(
   prices: StockPrice[] = [],
   dividends: StockDividend[] = [],
   fundingAllocation?: PurchaseFundingMap,
+  asOf = todayIso(),
 ): StockSymbolMetric[] {
-  const asOf = todayIso();
   const safeOrders = (orders || []).filter(
     (o) => validIsoDate(o.date) && o.date <= asOf && hasValidStockOrder(o) &&
       normalizeSymbol(o.symbol) !== "کیان" && !o.symbol?.includes("کیان")
@@ -666,6 +678,7 @@ export function calculateBourseSummary(
   transactions: Transaction[] = [],
   prices: PriceHistory[] = [],
   fundingAllocation?: PurchaseFundingMap,
+  asOf = todayIso(),
 ): BourseSummary {
   const currentStocks = stockData.filter((item) => item.quantity > 0);
   const currentValue = currentStocks.reduce((sum, item) => sum + item.value, 0);
@@ -674,21 +687,21 @@ export function calculateBourseSummary(
   const currentProfitPercent = currentCost > 0 ? (currentProfit / currentCost) * 100 : 0;
 
   const validOrders = (orders || []).filter((item) =>
-    hasValidStockOrder(item) && validIsoDate(item.date) && item.date <= todayIso() &&
+    hasValidStockOrder(item) && validIsoDate(item.date) && item.date <= asOf &&
     normalizeSymbol(item.symbol) !== "کیان" && !item.symbol?.includes("کیان")
   );
   const purchases = validOrders
     .filter((item) => item.type === "buy")
     .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
   const fundingByPurchase = fundingAllocation ??
-    buildPurchaseFundingAllocation(assets, transactions, validOrders).byPurchase;
+    buildPurchaseFundingAllocation(assets, transactions, validOrders, asOf).byPurchase;
   const returnCapitalBase = validOrders
     .filter((item) => item.type === "buy")
     .reduce((sum, item) => sum + (fundingByPurchase.get(item)?.outsideCapital ?? safeNumber(item.totalPrice)), 0);
   const sales = validOrders
     .filter((item) => item.type === "sell")
     .reduce((sum, item) => sum + safeNumber(item.totalPrice), 0);
-  const { amount: peakOpenCost, date: peakOpenCostDate } = peakOpenStockCost(validOrders);
+  const { amount: peakOpenCost, date: peakOpenCostDate } = peakOpenStockCost(validOrders, asOf);
 
   const rawRealized = stockData.reduce((sum, item) => sum + item.realized, 0);
   const paidDividends = stockData.reduce((sum, item) => sum + item.paidDividend, 0);
@@ -713,7 +726,9 @@ export function calculateBourseSummary(
     ? (toDateProfit / returnCapitalBase) * 100 : 0;
 
   const hami = assets.find((asset) => asset.name.includes("حامی"));
-  const hamiBalance = hami ? metricsAt([hami], transactions, prices)[0]?.marketValue ?? 0 : 0;
+  const hamiBalance = hami
+    ? metricsAt([hami], transactions, prices, asOf, fundingAllocation, asOf >= todayIso())[0]?.marketValue ?? 0
+    : 0;
 
   return {
     currentValue,
@@ -1281,4 +1296,243 @@ export function getMonthlyCashFlows(data: PortfolioData): MonthlyCashFlow[] {
       count: item.count,
     };
   });
+}
+
+export interface PeriodPerformanceResult {
+  /** Closing snapshot from the day before the selected start date. */
+  openingDate: string;
+  /** Portfolio value at the opening snapshot, with the stock sub-portfolio counted once. */
+  openingValue: number;
+  /** Profit earned between the opening and closing snapshots (not annualized). */
+  totalProfit: number;
+  /** Opening value plus confirmed outside capital that entered during the range. */
+  totalReturnBase: number;
+  /** Closing positions with profit fields replaced by selected-period results. */
+  metrics: AssetMetric[];
+  stockMetrics: StockSymbolMetric[];
+  stockSummary: BourseSummary;
+}
+
+function dayBefore(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Period performance = closing snapshot − opening snapshot. Both snapshots are
+ * rebuilt from the full history so holdings bought before the range keep their
+ * correct cost and value. Only purchases in the range (outside capital) extend
+ * the return base; a holding opened inside the range falls back to its gross
+ * purchase amount when there is no opening value.
+ */
+export function calculatePeriodPerformance(
+  data: PortfolioData,
+  from: string,
+  to = todayIso(),
+  carryOver?: CarryOverRow[],
+): PeriodPerformanceResult | null {
+  if (!validIsoDate(from) || !validIsoDate(to) || from > to) return null;
+
+  const openingDate = dayBefore(from);
+  const endFunding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, to);
+  const openingFunding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, openingDate);
+  const openingMetrics = metricsAt(
+    data.assets, data.transactions, data.prices, openingDate, openingFunding.byPurchase, false
+  );
+  const closingMetrics = metricsAt(
+    data.assets, data.transactions, data.prices, to, endFunding.byPurchase, to >= todayIso()
+  );
+  const openingStocks = stockMetrics(
+    data.stockOrders, data.stockPrices, data.stockDividends, openingFunding.byPurchase, openingDate
+  );
+  const closingStocks = stockMetrics(
+    data.stockOrders, data.stockPrices, data.stockDividends, endFunding.byPurchase, to
+  );
+  const openingStockSummary = calculateBourseSummary(
+    openingStocks, data.stockOrders, data.assets, data.transactions, data.prices,
+    openingFunding.byPurchase, openingDate
+  );
+  const closingStockSummary = calculateBourseSummary(
+    closingStocks, data.stockOrders, data.assets, data.transactions, data.prices,
+    endFunding.byPurchase, to
+  );
+
+  const inRange = (date: string) => validIsoDate(date) && date >= from && date <= to;
+  const openingByAsset = new Map(openingMetrics.map((metric) => [metric.asset.id, metric]));
+  const isBourse = (name?: string) => name === "بورس";
+  // Copy-trade balances are snapshots, not dated lots: a carried period takes their
+  // opening value from the carry-over row, so an edited balance is what is measured.
+  const copyOpeningValue = new Map(
+    (carryOver ?? [])
+      .filter((row) => row.kind === "asset" && row.assetId)
+      .map((row) => [row.assetId as string, Math.max(0, row.quantity) * Math.max(0, row.price)])
+  );
+  const isCopyWithCarry = (asset: Asset) => Boolean(carryOver) && assetMode(asset) === "copy";
+
+  // Non-stock assets: profit delta, with in-range outside capital in the base.
+  let periodCapitalIn = 0;
+  const periodMetrics = closingMetrics.map((metric) => {
+    if (isBourse(metric.asset.name)) return metric;
+    if (isCopyWithCarry(metric.asset)) {
+      const openingValue = copyOpeningValue.get(metric.asset.id) ?? 0;
+      const carriedQuantity = Math.max(0, carryOver?.find((row) => row.assetId === metric.asset.id)?.quantity ?? 0);
+      const flows = data.transactions.filter((tx) =>
+        tx.assetId === metric.asset.id && inRange(tx.date) && hasValidTradeAmounts(tx)
+      );
+      const freshIn = flows.reduce((sum, tx) => sum + (tx.type === "buy"
+        ? (endFunding.byPurchase.get(tx)?.outsideCapital ?? safeNumber(tx.totalPrice)) : 0), 0);
+      // Net money put into the account during the range; withdrawals reduce it.
+      const netFlow = flows.reduce((sum, tx) =>
+        sum + (tx.type === "buy" ? safeNumber(tx.totalPrice) : -safeNumber(tx.totalPrice)), 0);
+      periodCapitalIn += freshIn;
+      const base = Math.max(0, openingValue) + freshIn;
+      const profit = metric.marketValue - openingValue - netFlow;
+      const ret = base > 0 ? (profit / base) * 100 : 0;
+      return {
+        ...metric,
+        costBasis: Math.max(0, openingValue + netFlow),
+        // Break-even per unit: the transferred value over the transferred quantity.
+        averageCost: carriedQuantity > 0 ? openingValue / carriedQuantity
+          : metric.quantity > 0 ? Math.max(0, netFlow) / metric.quantity : 0,
+        totalProfit: profit,
+        realizedProfit: 0,
+        unrealizedProfit: profit,
+        profitPercent: ret,
+        returnCapitalBase: base,
+        freshCapital: freshIn,
+        capitalRoi: ret,
+      };
+    }
+    const opening = openingByAsset.get(metric.asset.id);
+    const periodBuys = data.transactions.filter((tx) =>
+      tx.assetId === metric.asset.id && inRange(tx.date) && tx.type === "buy" && hasValidTradeAmounts(tx)
+    );
+    const grossBuys = periodBuys.reduce((sum, tx) => sum + safeNumber(tx.totalPrice), 0);
+    const capitalIn = assetMode(metric.asset) === "cash"
+      ? periodBuys.reduce((sum, tx) => {
+          const confirmed = (tx.kind === "opening_capital" || tx.kind === "capital_in") &&
+            !tx.sourceAssetId && !tx.linkedTransactionId;
+          return sum + (confirmed ? safeNumber(tx.totalPrice) : 0);
+        }, 0)
+      : periodBuys.reduce((sum, tx) =>
+          sum + (endFunding.byPurchase.get(tx)?.outsideCapital ?? safeNumber(tx.totalPrice)), 0);
+    periodCapitalIn += capitalIn;
+    let base = Math.max(0, safeNumber(opening?.marketValue)) + capitalIn;
+    if (base <= 0 && grossBuys > 0) base = grossBuys;
+
+    const periodProfit = metric.totalProfit - (opening?.totalProfit ?? 0);
+    const periodRealized = metric.realizedProfit - (opening?.realizedProfit ?? 0);
+    const periodReturn = base > 0 ? (periodProfit / base) * 100 : 0;
+    return {
+      ...metric,
+      totalProfit: periodProfit,
+      realizedProfit: periodRealized,
+      unrealizedProfit: periodProfit - periodRealized,
+      profitPercent: periodReturn,
+      returnCapitalBase: base,
+      capitalRoi: periodReturn,
+    };
+  });
+
+  // Bourse: symbol-level deltas, then one summary for the stock sub-portfolio.
+  const openingBySymbol = new Map(openingStocks.map((metric) => [metric.symbol, metric]));
+  const periodOrders = data.stockOrders.filter((order) =>
+    inRange(order.date) && hasValidStockOrder(order) &&
+    normalizeSymbol(order.symbol) !== "کیان" && !order.symbol?.includes("کیان")
+  );
+  const periodBuys = periodOrders.filter((order) => order.type === "buy");
+  const periodSales = periodOrders.filter((order) => order.type === "sell");
+  const grossStockBuys = periodBuys.reduce((sum, order) => sum + safeNumber(order.totalPrice), 0);
+  const freshStockBuys = periodBuys.reduce(
+    (sum, order) => sum + (endFunding.byPurchase.get(order)?.outsideCapital ?? safeNumber(order.totalPrice)), 0
+  );
+  const stockBase = (() => {
+    const base = Math.max(0, openingStockSummary.currentValue) + freshStockBuys;
+    return base > 0 ? base : grossStockBuys;
+  })();
+  periodCapitalIn += freshStockBuys;
+
+  const periodStockMetrics = closingStocks.map((metric) => {
+    const opening = openingBySymbol.get(metric.symbol);
+    const symbolBuys = periodBuys.filter((order) => normalizeSymbol(order.symbol) === metric.symbol);
+    const fresh = symbolBuys.reduce(
+      (sum, order) => sum + (endFunding.byPurchase.get(order)?.outsideCapital ?? safeNumber(order.totalPrice)), 0
+    );
+    const gross = symbolBuys.reduce((sum, order) => sum + safeNumber(order.totalPrice), 0);
+    let base = Math.max(0, safeNumber(opening?.value)) + fresh;
+    if (base <= 0 && gross > 0) base = gross;
+    const periodProfit = metric.profit - (opening?.profit ?? 0);
+    const periodRealized = metric.realized - (opening?.realized ?? 0);
+    const periodReturn = base > 0 ? (periodProfit / base) * 100 : 0;
+    return {
+      ...metric,
+      purchases: gross,
+      sales: periodSales
+        .filter((order) => normalizeSymbol(order.symbol) === metric.symbol)
+        .reduce((sum, order) => sum + safeNumber(order.totalPrice), 0),
+      realized: periodRealized,
+      unrealized: periodProfit - periodRealized,
+      paidDividend: metric.paidDividend - (opening?.paidDividend ?? 0),
+      pendingDividend: metric.pendingDividend - (opening?.pendingDividend ?? 0),
+      profit: periodProfit,
+      profitPercent: periodReturn,
+      returnCapitalBase: base,
+      freshCapital: base,
+      capitalRoi: periodReturn,
+    };
+  });
+
+  const stockProfit = closingStockSummary.toDateProfit - openingStockSummary.toDateProfit;
+  const stockRealized = closingStockSummary.realizedProfit - openingStockSummary.realizedProfit;
+  const stockReturn = stockBase > 0 ? (stockProfit / stockBase) * 100 : 0;
+  const periodStockSummary: BourseSummary = {
+    ...closingStockSummary,
+    purchases: grossStockBuys,
+    sales: periodSales.reduce((sum, order) => sum + safeNumber(order.totalPrice), 0),
+    returnCapitalBase: stockBase,
+    realizedProfit: stockRealized,
+    realizedReturnPercent: stockBase > 0 ? (stockRealized / stockBase) * 100 : 0,
+    unrealizedProfit: stockProfit - stockRealized,
+    paidDividends: closingStockSummary.paidDividends - openingStockSummary.paidDividends,
+    pendingDividends: closingStockSummary.pendingDividends - openingStockSummary.pendingDividends,
+    totalDividends: closingStockSummary.totalDividends - openingStockSummary.totalDividends,
+    toDateProfit: stockProfit,
+    toDateReturnPercent: stockReturn,
+  };
+
+  const metricsWithStocks = periodMetrics.map((metric) => isBourse(metric.asset.name) ? {
+    ...metric,
+    marketValue: closingStockSummary.currentValue,
+    costBasis: closingStockSummary.currentCost,
+    totalProfit: stockProfit,
+    realizedProfit: stockRealized,
+    unrealizedProfit: stockProfit - stockRealized,
+    profitPercent: stockReturn,
+    returnCapitalBase: stockBase,
+    capitalRoi: stockReturn,
+  } : metric);
+
+  const nonStockOpeningValue = openingMetrics
+    .filter((metric) => !isBourse(metric.asset.name))
+    .reduce((sum, metric) => sum + (isCopyWithCarry(metric.asset)
+      ? (copyOpeningValue.get(metric.asset.id) ?? 0)
+      : metric.marketValue), 0);
+  const openingValue = nonStockOpeningValue + openingStockSummary.currentValue;
+  const nonStockProfit = periodMetrics
+    .filter((metric) => !isBourse(metric.asset.name))
+    .reduce((sum, metric) => sum + metric.totalProfit, 0);
+  const totalProfit = nonStockProfit + stockProfit;
+  // periodCapitalIn already includes in-range stock purchases funded from outside.
+  const totalReturnBase = Math.max(0, openingValue) + periodCapitalIn;
+
+  return {
+    openingDate,
+    openingValue,
+    totalProfit,
+    totalReturnBase,
+    metrics: metricsWithStocks,
+    stockMetrics: periodStockMetrics,
+    stockSummary: periodStockSummary,
+  };
 }

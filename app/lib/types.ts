@@ -117,6 +117,32 @@ export interface AppSettings {
   transactionDayOrder?: Record<string, string[]>;
 }
 
+/**
+ * One holding carried into a period at break-even: its entry value equals its
+ * value at the previous period's close. `key` identifies the holding:
+ * `asset:<assetId>` for non-stock assets, `stock:<symbol>` for Bourse symbols.
+ */
+export interface CarryOverRow {
+  key: string;
+  kind: "asset" | "stock";
+  assetId?: string;
+  symbol?: string;
+  label: string;
+  quantity: number;
+  price: number;
+}
+
+export interface PortfolioPeriod {
+  id: string;
+  label: string;
+  from: string;
+  /** Undefined while the period is still open. */
+  to?: string;
+  /** Undefined for the first period: its opening is the snapshot before `from`. */
+  carryOver?: CarryOverRow[];
+  createdAt: string;
+}
+
 export interface PortfolioData {
   version: 1;
   assets: Asset[];
@@ -127,6 +153,7 @@ export interface PortfolioData {
   stockOrders: StockOrder[];
   stockPrices: StockPrice[];
   stockDividends: StockDividend[];
+  periods?: PortfolioPeriod[];
 }
 
 export interface AssetMetric {

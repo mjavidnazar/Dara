@@ -225,8 +225,9 @@ test("all eight indicators are immediately visible in ReportsView, above the col
   const data = portfolio();
   const { audit, metrics, overview } = evaluated(data);
   const markup = renderToStaticMarkup(createElement(ReportsView, {
-    data, metrics, timeline: [], totalValue: overview.currentMarketValue ?? 0,
-    totalProfit: overview.combinedProfit ?? 0, segments: [], capitalReport: audit,
+    data, metrics, lifetimeMetrics: metrics, lifetimeTotalProfit: overview.combinedProfit ?? 0,
+    timeline: [], totalValue: overview.currentMarketValue ?? 0,
+    segments: [], capitalReport: audit,
     onResolveIssue: () => {}, onRegisterCapital: () => {}, onShowTransactions: () => {},
   }));
   const ids = [...markup.matchAll(/data-report-metric="([^"]+)"/g)].map((match) => match[1]);
