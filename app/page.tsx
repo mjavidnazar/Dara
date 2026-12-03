@@ -16,7 +16,6 @@ import {
   PieChart,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Sun,
   WalletCards,
   X,
@@ -297,13 +296,6 @@ export default function App() {
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
-    try {
-      localStorage.setItem("dara-theme", next);
-    } catch {}
-    notifyThemeChange();
-  };
-
-  const setThemeExplicit = (next: "light" | "dark") => {
     try {
       localStorage.setItem("dara-theme", next);
     } catch {}
@@ -859,7 +851,6 @@ export default function App() {
         </div>
 
         <nav>
-          <span className="nav-label">منوی اصلی</span>
           {nav.map((item) => (
             <button
               key={item.id}
@@ -876,37 +867,11 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="sidebar-tip">
-          <ShieldCheck size={24} />
-          <b>داده‌های شما امن است</b>
-          <p>تمام اطلاعات فقط روی حافظهٔ همین مرورگر ذخیره می‌شود.</p>
-        </div>
-
-        <div className="sidebar-theme-switch">
-          <span>حالت تاریک / روشن</span>
-          <div className="theme-pills-wrap">
-            <button
-              type="button"
-              className={`theme-pill ${theme === "light" ? "active" : ""}`}
-              onClick={() => setThemeExplicit("light")}
-            >
-              <Sun size={13} /> روز
-            </button>
-            <button
-              type="button"
-              className={`theme-pill ${theme === "dark" ? "active" : ""}`}
-              onClick={() => setThemeExplicit("dark")}
-            >
-              <Moon size={13} /> شب
-            </button>
-          </div>
-        </div>
-
         <div className="profile">
           <div className="avatar">م</div>
           <div>
             <b>پرتفوی شخصی من</b>
-            <span>نسخه آفلاین</span>
+            <span>نسخه دارا</span>
           </div>
           <MoreHorizontal size={18} />
         </div>
