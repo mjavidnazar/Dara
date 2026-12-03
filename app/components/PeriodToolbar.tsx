@@ -11,14 +11,17 @@ export function PeriodToolbar({
   periods,
   selectedId,
   onSelect,
+  compact = false,
 }: {
   periods: PortfolioPeriod[];
   selectedId: string;
   onSelect: (id: string) => void;
+  /** Top-bar placement: select only, without the explanatory summary line. */
+  compact?: boolean;
 }) {
   const selected = periods.find((period) => period.id === selectedId);
   return (
-    <div className="period-toolbar" role="group" aria-label="دوره‌های گزارش">
+    <div className={`period-toolbar ${compact ? "compact" : ""}`} role="group" aria-label="دوره‌های گزارش">
       <label>
         <span>دوره</span>
         <select value={selectedId} onChange={(event) => onSelect(event.target.value)}>
@@ -30,7 +33,7 @@ export function PeriodToolbar({
           ))}
         </select>
       </label>
-      {selected && (
+      {selected && !compact && (
         <small className="period-summary">
           {selected.carryOver ? "دارایی‌های انتقالی با قیمت سر به سر" : "دورهٔ اول: مبنا تصویر دارایی‌ها پیش از شروع"}
         </small>

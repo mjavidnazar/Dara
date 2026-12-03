@@ -914,6 +914,14 @@ export default function App() {
             >
               {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
             </button>
+            {view !== "backup" && (
+              <PeriodToolbar
+                compact
+                periods={periods}
+                selectedId={selectedPeriodId}
+                onSelect={setSelectedPeriodId}
+              />
+            )}
             <button
               type="button"
               className="button secondary"
@@ -934,13 +942,6 @@ export default function App() {
           </div>
         </header>
 
-        {view !== "backup" && (
-          <PeriodToolbar
-            periods={periods}
-            selectedId={selectedPeriodId}
-            onSelect={setSelectedPeriodId}
-          />
-        )}
         {carryDialog && (
           <CarryOverDialog
             key={carryDialog.mode === "close" ? `close-${carryDialog.closeDate}` : `review-${carryDialog.periodId}`}
