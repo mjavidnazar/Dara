@@ -149,6 +149,13 @@ export function SortableHeader<T extends string>({
 }
 
 const tetherFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
+type AssetSortMode = "default" | "value" | "profit";
+const ASSET_SORT_OPTIONS: { id: AssetSortMode; label: string }[] = [
+  { id: "default", label: "ترتیب پیش‌فرض" },
+  { id: "value", label: "بیشترین ارزش موجودی" },
+  { id: "profit", label: "بیشترین سود" },
+];
+
 const CASH_COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#db2777", "#059669", "#0891b2", "#65a30d"];
 
 export function DashboardView({
@@ -2053,6 +2060,16 @@ export function AssetsView({
     });
   }, [metrics, search, selectedCat]);
 
+  const [sortMode, setSortMode] = useState<AssetSortMode>("default");
+  const [sortOpen, setSortOpen] = useState(false);
+  const sorted = useMemo(() => {
+    if (sortMode === "default") return filtered;
+    const copy = [...filtered];
+    if (sortMode === "value") copy.sort((a, b) => b.marketValue - a.marketValue);
+    if (sortMode === "profit") copy.sort((a, b) => b.totalProfit - a.totalProfit);
+    return copy;
+  }, [filtered, sortMode]);
+
   const totalFilteredValue = useMemo(
     () => filtered.reduce((sum, item) => sum + item.marketValue, 0),
     [filtered]
@@ -2119,6 +2136,41 @@ export function AssetsView({
               {signedMoney(totalFilteredProfit)}
             </b>
           </span>
+          <div className="asset-sort">
+            <button
+              type="button"
+              className="button ghost small-btn asset-sort-trigger"
+              onClick={() => setSortOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={sortOpen}
+              aria-label="مرتب‌سازی کارت‌ها"
+              title={`مرتب‌سازی: ${ASSET_SORT_OPTIONS.find((o) => o.id === sortMode)?.label}`}
+            >
+              <ArrowUpDown size={15} />
+            </button>
+            {sortOpen && (
+              <>
+                <div className="asset-sort-backdrop" onClick={() => setSortOpen(false)} />
+                <div className="asset-sort-menu" role="menu">
+                  {ASSET_SORT_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={sortMode === option.id}
+                      className={`asset-sort-option ${sortMode === option.id ? "active" : ""}`}
+                      onClick={() => {
+                        setSortMode(option.id);
+                        setSortOpen(false);
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
           <InfoButton
             title="خلاصه آمار دارایی‌های فیلترشده"
             formula="ارزش کل = مجموع ارزش روز دارایی‌های نمایش‌داده‌شده | سود کل = مجموع سود/زیان جاری و محقق‌شده دارایی‌های فیلترشده"
@@ -2132,7 +2184,7 @@ export function AssetsView({
       </div>
 
       <div className="assets-grid-full">
-        {filtered.map((item) => {
+        {sorted.map((item) => {
           const mode = assetMode(item.asset);
           const isBourse = item.asset.name === "بورس";
           const displayedPercent = isBourse ? stockSummary.toDateReturnPercent : item.profitPercent;
