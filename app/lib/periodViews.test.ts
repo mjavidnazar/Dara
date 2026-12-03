@@ -30,7 +30,7 @@ function render(dateFrom: string) {
   return renderToStaticMarkup(createElement(DashboardView, {
     data, metrics, timeline: [], totalValue, totalProfit, totalProfitPercent: 12.5,
     dateFrom, dateTo: "2026-02-28", segments: [], stockSummary,
-    cashAvailable: { items: [] }, onSetKianBalance: () => {}, onShowTransactions: () => {},
+    cashAvailable: { items: [] }, onShowTransactions: () => {},
     onNavigateToStocks: () => {}, capitalReport: analyzeCapital(data, totalValue, totalProfit, "2026-02-28"),
     onShowCapitalReport: () => {}, onImportBackup: () => {},
   }));

@@ -982,8 +982,6 @@ export default function App() {
               segments={assetSegments}
               stockSummary={stockSummary}
               cashAvailable={{ items: liquidItems }}
-              onSetHamiBalance={() => setHamiModal(true)}
-              onSetKianBalance={() => setKianModal(true)}
               onShowTransactions={() => setView("transactions")}
               onNavigateToStocks={() => setView("stocks")}
               capitalReport={capitalReport}

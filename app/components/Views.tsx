@@ -148,6 +148,8 @@ export function SortableHeader<T extends string>({
   );
 }
 
+const CASH_COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#db2777", "#059669", "#0891b2", "#65a30d"];
+
 export function DashboardView({
   data,
   metrics,
@@ -160,8 +162,6 @@ export function DashboardView({
   segments,
   stockSummary,
   cashAvailable,
-  onSetHamiBalance,
-  onSetKianBalance,
   onShowTransactions,
   onNavigateToStocks,
   capitalReport,
@@ -179,8 +179,6 @@ export function DashboardView({
   segments: Array<{ label: string; value: number; color: string }>;
   stockSummary: BourseSummary;
   cashAvailable: { items: { id: string; label: string; value: number }[] };
-  onSetHamiBalance?: () => void;
-  onSetKianBalance: () => void;
   onShowTransactions: () => void;
   onNavigateToStocks: () => void;
   capitalReport: CapitalReport;
@@ -213,6 +211,7 @@ export function DashboardView({
   }, [data.prices, data.stockPrices]);
 
   const isPeriodView = Boolean(dateFrom);
+  const cashTotal = cashAvailable.items.reduce((sum, item) => sum + item.value, 0);
   // Activity lists are limited to the selected range; balances stay end-of-period snapshots.
   const recentTransactions = useMemo(
     () =>
@@ -348,7 +347,7 @@ export function DashboardView({
           <p className="card-sub">قیمت‌های طلا، سهام، تتر و سایر دارایی‌ها</p>
         </article>
 
-        <article className="hero-card highlight-kpi">
+        <article className="hero-card highlight-kpi cash-card">
           <div className="card-label-with-info">
             <span className="card-label">نقدینگی در دسترس (نقد و درآمد ثابت)</span>
             <InfoButton
@@ -357,44 +356,41 @@ export function DashboardView({
               description="مجموع وجوه نقد در دسترس و سرمایه‌گذاری‌های کم‌ریسک که آماده خرید دارایی‌های جدید هستند. دارایی‌های با مانده صفر نمایش داده نمی‌شوند."
               details={[
                 ...cashAvailable.items.map((item) => `${item.label}: ${money(item.value)}`),
-                "وجوه نقد ریسک نوسان منفی ندارند و از بالاترین درجه نقدشوندگی برخوردارند."
+                "وجوه نقد ریسک نوسان منفی ندارند و از بالاترین درجه نقدشوندگی برخوردارند.",
               ]}
             />
           </div>
           <div className="card-val-row">
-            <h2>{money(cashAvailable.items.reduce((sum, item) => sum + item.value, 0))}</h2>
-            <div style={{ display: "flex", gap: "6px" }}>
-              {onSetHamiBalance && (
-                <button
-                  type="button"
-                  className="button ghost small-btn"
-                  onClick={onSetHamiBalance}
-                  title="ثبت یا اصلاح مانده واقعی صندوق حامی در کارگزاری مفید"
-                >
-                  ثبت مانده حامی
-                </button>
-              )}
-              <button
-                type="button"
-                className="button ghost small-btn"
-                onClick={onSetKianBalance}
-                title="ثبت یا اصلاح مانده واقعی صندوق کیان"
-              >
-                ثبت مانده کیان
-              </button>
-            </div>
+            <h2>{money(cashTotal)}</h2>
           </div>
           {cashAvailable.items.length === 0 ? (
             <p className="card-sub">موجودی نقدی یا درآمد ثابتی ثبت نشده است.</p>
           ) : (
-            <ul className="cash-breakdown">
-              {cashAvailable.items.map((item) => (
-                <li key={item.id}>
-                  <span>{item.label}</span>
-                  <b className={item.value < 0 ? "negative-text" : undefined}>{money(item.value)}</b>
-                </li>
-              ))}
-            </ul>
+            <>
+              <div className="cash-bar" aria-hidden="true">
+                {cashAvailable.items
+                  .filter((item) => item.value > 0)
+                  .map((item, index) => (
+                    <span
+                      key={item.id}
+                      title={`${item.label}: ${money(item.value)}`}
+                      style={{
+                        width: `${cashTotal > 0 ? (item.value / cashTotal) * 100 : 0}%`,
+                        background: CASH_COLORS[index % CASH_COLORS.length],
+                      }}
+                    />
+                  ))}
+              </div>
+              <ul className="cash-strip">
+                {cashAvailable.items.map((item, index) => (
+                  <li key={item.id} className="cash-strip-item">
+                    <span className="cash-strip-dot" style={{ background: item.value > 0 ? CASH_COLORS[index % CASH_COLORS.length] : "#cbd5d1" }} />
+                    <small>{item.label}</small>
+                    <span className={item.value < 0 ? "cash-strip-value negative-text" : "cash-strip-value"}>{money(item.value)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </article>
       </section>

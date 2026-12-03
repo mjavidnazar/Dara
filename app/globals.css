@@ -3223,7 +3223,15 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .fixed-income-empty { margin: 0; color: var(--muted); font-size: 12px; }
 .fixed-income-badges { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 
-/* Liquidity card: one line per non-zero balance */
-.cash-breakdown { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.3rem; font-size: 11px; }
-.cash-breakdown li { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--muted); }
-.cash-breakdown b { color: var(--ink); font-weight: 600; white-space: nowrap; }
+/* Liquidity card: composition bar and balances side by side (no bold) */
+.cash-card .card-val-row { margin-bottom: 0.9rem; }
+.cash-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-soft); gap: 2px; }
+.cash-bar span { height: 100%; min-width: 3px; border-radius: 999px; }
+.cash-strip {
+  list-style: none; margin: 0.9rem 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem 1.1rem;
+}
+.cash-strip-item { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.45rem; row-gap: 0.15rem; align-items: center; min-width: 0; }
+.cash-strip-dot { width: 8px; height: 8px; border-radius: 50%; }
+.cash-strip-item small { color: var(--muted); font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cash-strip-value { grid-column: 2; color: var(--ink); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
