@@ -178,7 +178,7 @@ export function DashboardView({
   totalProfitPercent: number;
   segments: Array<{ label: string; value: number; color: string }>;
   stockSummary: BourseSummary;
-  cashAvailable: { bank?: number; hami: number; kian: number; depositCertCash?: number };
+  cashAvailable: { items: { id: string; label: string; value: number }[] };
   onSetHamiBalance?: () => void;
   onSetKianBalance: () => void;
   onShowTransactions: () => void;
@@ -350,22 +350,19 @@ export function DashboardView({
 
         <article className="hero-card highlight-kpi">
           <div className="card-label-with-info">
-            <span className="card-label">نقدینگی در دسترس (بانک + حامی + کیان + دفتر گواهی)</span>
+            <span className="card-label">نقدینگی در دسترس (نقد و درآمد ثابت)</span>
             <InfoButton
-              title="نقدینگی در دسترس (بانک + حامی + کیان + دفتر گواهی)"
-              formula="نقدینگی = مانده ریالی حساب بانک + مانده ریالی طرح حامی کارگزاری مفید + مانده سرمایه‌گذاری صندوق کیان + مانده دفتر گواهی سپرده"
-              description="مجموع وجوه نقد در دسترس و سرمایه‌گذاری‌های بدون ریسک با سود روزشمار که آماده خرید دارایی‌های جدید هستند."
+              title="نقدینگی در دسترس (نقد و درآمد ثابت)"
+              formula="نقدینگی = مجموع مانده حساب‌های نقدی (بانک، والکس، حامی، کیان، دفتر گواهی سپرده) + ارزش صندوق‌های درآمد ثابت منتقل‌شده به دارایی"
+              description="مجموع وجوه نقد در دسترس و سرمایه‌گذاری‌های کم‌ریسک که آماده خرید دارایی‌های جدید هستند. دارایی‌های با مانده صفر نمایش داده نمی‌شوند."
               details={[
-                `مانده حساب بانک: ${money(cashAvailable.bank ?? 0)}`,
-                `مانده حامی (مفید): ${money(cashAvailable.hami)}`,
-                `مانده صندوق کیان: ${money(cashAvailable.kian)}`,
-                `مانده دفتر گواهی سپرده: ${money(cashAvailable.depositCertCash ?? 0)}`,
+                ...cashAvailable.items.map((item) => `${item.label}: ${money(item.value)}`),
                 "وجوه نقد ریسک نوسان منفی ندارند و از بالاترین درجه نقدشوندگی برخوردارند."
               ]}
             />
           </div>
           <div className="card-val-row">
-            <h2>{money((cashAvailable.bank ?? 0) + cashAvailable.hami + cashAvailable.kian + (cashAvailable.depositCertCash ?? 0))}</h2>
+            <h2>{money(cashAvailable.items.reduce((sum, item) => sum + item.value, 0))}</h2>
             <div style={{ display: "flex", gap: "6px" }}>
               {onSetHamiBalance && (
                 <button
@@ -387,9 +384,18 @@ export function DashboardView({
               </button>
             </div>
           </div>
-          <p className="card-sub">
-            بانک: {money(cashAvailable.bank ?? 0)} · حامی (مفید): {money(cashAvailable.hami)} · کیان: {money(cashAvailable.kian)} · دفتر گواهی: {money(cashAvailable.depositCertCash ?? 0)}
-          </p>
+          {cashAvailable.items.length === 0 ? (
+            <p className="card-sub">موجودی نقدی یا درآمد ثابتی ثبت نشده است.</p>
+          ) : (
+            <ul className="cash-breakdown">
+              {cashAvailable.items.map((item) => (
+                <li key={item.id}>
+                  <span>{item.label}</span>
+                  <b className={item.value < 0 ? "negative-text" : undefined}>{money(item.value)}</b>
+                </li>
+              ))}
+            </ul>
+          )}
         </article>
       </section>
 

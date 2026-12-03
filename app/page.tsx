@@ -70,6 +70,7 @@ import {
   calculatePeriodPerformance,
 } from "./lib/portfolio";
 import { fixedIncomeSymbols, markFixedIncomeSymbol, migrateFixedIncomeStocks } from "./lib/fixedIncome";
+import { liquidBalances } from "./lib/liquidity";
 import { ALL_PERIODS, CarryOverDialog, PeriodToolbar } from "./components/PeriodToolbar";
 import { PeriodsView } from "./components/PeriodsView";
 import {
@@ -607,20 +608,7 @@ export default function App() {
 
   const hamiMetric = presentationMetrics.find((m) => m.asset?.name?.includes("حامی"));
   const kianMetric = presentationMetrics.find((m) => m.asset?.name?.includes("کیان"));
-  const depositCashMetric = presentationMetrics.find(
-    (m) => m.asset?.id === "asset-deposit-cash" || m.asset?.name?.includes("دفتر گواهی")
-  );
-  const bankMetrics = presentationMetrics.filter(
-    (m) =>
-      (m.asset?.id === "asset-bank" ||
-        m.asset?.category === "نقد" ||
-        m.asset?.name?.includes("بانک")) &&
-      m.asset?.id !== "asset-deposit-cash" &&
-      !m.asset?.name?.includes("دفتر گواهی") &&
-      !m.asset?.name?.includes("حامی") &&
-      !m.asset?.name?.includes("کیان")
-  );
-  const bankBalance = bankMetrics.reduce((sum, m) => sum + (m.marketValue || 0), 0);
+  const liquidItems = liquidBalances(presentationMetrics, fixedIncomeSymbols(data));
 
   const handlePortfolioPdf = async () => {
     notify("در حال آماده‌سازی و ساخت فایل PDF پورتفو...");
@@ -993,12 +981,7 @@ export default function App() {
               dateTo={asOfDate}
               segments={assetSegments}
               stockSummary={stockSummary}
-              cashAvailable={{
-                bank: bankBalance,
-                hami: hamiMetric?.marketValue ?? 0,
-                kian: kianMetric?.marketValue ?? 0,
-                depositCertCash: depositCashMetric?.marketValue ?? 0,
-              }}
+              cashAvailable={{ items: liquidItems }}
               onSetHamiBalance={() => setHamiModal(true)}
               onSetKianBalance={() => setKianModal(true)}
               onShowTransactions={() => setView("transactions")}

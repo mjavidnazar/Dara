@@ -3222,3 +3222,8 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .fixed-income-section .bulk-price-row .button { white-space: nowrap; }
 .fixed-income-empty { margin: 0; color: var(--muted); font-size: 12px; }
 .fixed-income-badges { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+
+/* Liquidity card: one line per non-zero balance */
+.cash-breakdown { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.3rem; font-size: 11px; }
+.cash-breakdown li { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--muted); }
+.cash-breakdown b { color: var(--ink); font-weight: 600; white-space: nowrap; }
