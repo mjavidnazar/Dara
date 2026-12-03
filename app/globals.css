@@ -3196,7 +3196,7 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .period-toolbar select { min-height: 36px; border-radius: 9px; border: 1px solid var(--line); padding: 0 10px; background: var(--panel); color: var(--ink); font: inherit; }
 .period-toolbar.compact { margin: 0; flex-wrap: nowrap; gap: 8px; }
 .period-toolbar.compact > label { gap: 6px; }
-.period-toolbar.compact select { min-height: 40px; max-width: 280px; }
+.period-toolbar.compact select { min-height: 40px; max-width: 280px; padding: 0 14px 0 34px; }
 .period-summary { color: var(--muted); }
 .period-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-soft); border: 1px solid var(--line); }
 .period-carry-table { width: 100%; border-collapse: collapse; font-size: .85rem; }

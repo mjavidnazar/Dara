@@ -23,8 +23,12 @@ export function PeriodToolbar({
   return (
     <div className={`period-toolbar ${compact ? "compact" : ""}`} role="group" aria-label="دوره‌های گزارش">
       <label>
-        <span>دوره</span>
-        <select value={selectedId} onChange={(event) => onSelect(event.target.value)}>
+        {!compact && <span>دوره</span>}
+        <select
+          value={selectedId}
+          aria-label={compact ? "دوره" : undefined}
+          onChange={(event) => onSelect(event.target.value)}
+        >
           <option value={ALL_PERIODS}>کل دوره (تاریخچهٔ کامل تا امروز)</option>
           {periods.map((period) => (
             <option key={period.id} value={period.id}>
