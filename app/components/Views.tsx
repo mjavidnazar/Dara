@@ -2016,6 +2016,7 @@ export function AssetsView({
   dateTo = todayIso(),
   breakEvenMode = false,
   historicalMetrics,
+  capitalBase = 0,
   onAdd,
   onEdit,
   onPrice,
@@ -2030,6 +2031,8 @@ export function AssetsView({
   dateTo?: string;
   breakEvenMode?: boolean;
   historicalMetrics?: AssetMetric[];
+  /** Opening value plus outside capital in the selected period (same base as the dashboard return). */
+  capitalBase?: number;
   onAdd: () => void;
   onEdit?: (asset: Asset) => void;
   onPrice: () => void;
@@ -2145,12 +2148,18 @@ export function AssetsView({
         <div className="assets-summary-badge">
           <span>{nf.format(filtered.length)} دارایی</span>
           <span className="dot-divider">·</span>
-          <span>ارزش کل: <b>{money(totalFilteredValue)}</b></span>
+          <span>ارزش روز: <b>{money(totalFilteredValue)}</b></span>
+          <span className="dot-divider">·</span>
+          <span>سرمایه اولیه دوره: <b>{money(capitalBase)}</b></span>
           <span className="dot-divider">·</span>
           <span>
             سود / زیان:{" "}
             <b className={totalFilteredProfit >= 0 ? "positive-text" : "negative-text"}>
               {signedMoney(totalFilteredProfit)}
+            </b>
+            {" "}
+            <b className={totalFilteredProfit >= 0 ? "positive-text" : "negative-text"}>
+              ({capitalBase > 0 ? percent(totalFilteredProfit / capitalBase * 100) : "—"})
             </b>
           </span>
           <div className="asset-sort">
@@ -2190,11 +2199,12 @@ export function AssetsView({
           </div>
           <InfoButton
             title="خلاصه آمار دارایی‌های فیلترشده"
-            formula="ارزش کل = مجموع ارزش روز دارایی‌های نمایش‌داده‌شده | سود کل = مجموع سود/زیان جاری و محقق‌شده دارایی‌های فیلترشده"
+            formula="ارزش روز = مجموع ارزش روز دارایی‌های نمایش‌داده‌شده | سرمایه اولیه دوره = ارزش ابتدای دوره + سرمایهٔ ورودی در بازه | درصد سود = سود / سرمایه اولیه دوره"
             description="ارزیابی وضعیت دسته‌بندی انتخاب‌شده از نظر سهم سرمایه و سودآوری."
             details={[
               "با انتخاب هر دسته‌بندی (طلا، سهام، ارز، نقدینگی)، ارقام به صورت پویا برای همان گروه محاسبه می‌گردند.",
-              "جستجو در کادر بالا نیز نتایج این خلاصه را فیلتر می‌کند."
+              "جستجو در کادر بالا نیز نتایج این خلاصه را فیلتر می‌کند.",
+              "سرمایه اولیه دوره برای کل پرتفوی محاسبه می‌شود؛ درصد سود در حالت فیلتر، سهم سود دارایی‌های نمایش‌داده‌شده از همین سرمایه است."
             ]}
           />
         </div>

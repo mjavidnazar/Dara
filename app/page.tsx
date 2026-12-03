@@ -1074,6 +1074,7 @@ export default function App() {
               dateTo={asOfDate}
               breakEvenMode={Boolean(selectedPeriod?.carryOver)}
               historicalMetrics={lifetimeMetrics}
+              capitalBase={totalReturnBase}
               onAdd={() => {
                 setEditingAsset(null);
                 setAssetModal(true);
