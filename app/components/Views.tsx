@@ -2374,6 +2374,15 @@ export function AssetsView({
                     <Plus size={14} /> افزایش سرمایه
                   </button>
                 )}
+                {mode === "copy" && (
+                  <button
+                    type="button"
+                    className="button ghost small-btn copy-balance-btn"
+                    onClick={() => onUpdateCopy(item.asset)}
+                  >
+                    مانده دلاری
+                  </button>
+                )}
                 {onEdit && (
                   <button
                     type="button"
@@ -2383,15 +2392,6 @@ export function AssetsView({
                     aria-label="ویرایش دارایی"
                   >
                     <Pencil size={14} />
-                  </button>
-                )}
-                {mode === "copy" && (
-                  <button
-                    type="button"
-                    className="button ghost small-btn"
-                    onClick={() => onUpdateCopy(item.asset)}
-                  >
-                    مانده دلاری
                   </button>
                 )}
               </div>

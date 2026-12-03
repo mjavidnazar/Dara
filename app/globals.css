@@ -3275,3 +3275,7 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 }
 .asset-sort-option:hover { background: var(--surface-soft); }
 .asset-sort-option.active { color: var(--primary); font-weight: 600; }
+
+/* Card actions order: [view] ... [copy balance, centred] ... [edit pencil at the end] */
+.assets-grid-full > .asset-card > .asset-card-actions > .copy-balance-btn,
+.assets-grid-full > .asset-card > .asset-card-actions > .icon-only { margin-inline-start: auto; }
