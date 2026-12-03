@@ -12,7 +12,10 @@ export type AssetCategory =
 
 export interface Asset {
   id: string;
+  /** Identity: imports, symbol matching and rules use this name. */
   name: string;
+  /** Optional label shown in the interface only; never used for matching. */
+  displayName?: string;
   symbol?: string;
   category: AssetCategory;
   unit?: string;

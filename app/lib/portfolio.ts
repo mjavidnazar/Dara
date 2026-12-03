@@ -195,6 +195,11 @@ export function normalizeSymbol(value: unknown): string {
     .replace(/\s+/g, "");
 }
 
+/** Label to show for an asset; falls back to its real name when no display name is set. */
+export function assetDisplayName(asset?: Pick<Asset, "name" | "displayName">): string {
+  return asset?.displayName?.trim() || asset?.name || "";
+}
+
 export function assetMode(asset?: Asset) {
   const name = String(asset?.name ?? "")
     .replaceAll("ي", "ی")

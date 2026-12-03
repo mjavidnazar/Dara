@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { JalaliDatePicker } from "./JalaliDatePicker";
 import {
+  assetDisplayName,
   assetMode,
   hasValidTradeAmounts,
   isDepositCertificate,
@@ -255,7 +256,7 @@ export function CopyBalanceModal({
 
   return (
     <Modal
-      title={`مانده حسابی ${asset.name}`}
+      title={`مانده حسابی ${assetDisplayName(asset)}`}
       subtitle="ارزش دلاری فعلی حساب و نرخ روز هر دلار را ثبت کنید."
       onClose={onClose}
     >
@@ -320,6 +321,7 @@ export function AssetModal({
 }) {
   const [form, setForm] = useState({
     name: initialAsset?.name ?? "",
+    displayName: initialAsset?.displayName ?? "",
     symbol: initialAsset?.symbol ?? "",
     unit: initialAsset?.unit ?? "",
     price: initialAsset?.currentPrice ? String(initialAsset.currentPrice) : "",
@@ -368,6 +370,7 @@ export function AssetModal({
     onSave({
       id: initialAsset?.id ?? uid("asset"),
       name: form.name.trim(),
+      displayName: form.displayName.trim() || undefined,
       symbol: mode === "stock" ? form.symbol.trim().toUpperCase() : form.symbol || undefined,
       category: form.category.trim() || defaultCat,
       unit: form.isDepositCertificate
@@ -428,6 +431,18 @@ export function AssetModal({
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             placeholder="مثلاً طلای آبشده، تتر، حساب کپی‌ترید، صندوق کیان…"
           />
+        </label>
+
+        <label>
+          <span>نام نمایشی (اختیاری)</span>
+          <input
+            value={form.displayName}
+            onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+            placeholder={`در نمایش به‌جای «${form.name.trim() || "نام دارایی"}» این متن دیده می‌شود`}
+          />
+          <small className="muted-inline">
+            فقط برای نمایش است؛ نام دارایی برای شناسایی ورود اکسل و قواعد سیستم بدون تغییر می‌ماند.
+          </small>
         </label>
 
         <div className="form-grid">
@@ -793,7 +808,7 @@ export function TransactionModal({
             >
               {data.assets.map((asset) => (
                 <option key={asset.id} value={asset.id}>
-                  {asset.name}
+                  {assetDisplayName(asset)}
                 </option>
               ))}
             </select>
@@ -925,7 +940,7 @@ export function TransactionModal({
                 : setForm({ ...form, destinationAssetId: e.target.value })}
             >
               <option value="">{canKeepManualPair ? "حسابِ قبلاً پیوندخورده (بدون تغییر)" : "حساب واقعی را انتخاب کنید"}</option>
-              {liquidAccounts.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+              {liquidAccounts.map((asset) => <option key={asset.id} value={asset.id}>{assetDisplayName(asset)}</option>)}
             </select>
           </label>
         )}
@@ -1080,7 +1095,7 @@ export function PriceModalBulk({
           {priceableAssets.map((asset) => (
             <label className={`bulk-price-row ${focusAssetId === asset.id ? "focused" : ""}`} key={asset.id}>
               <span>
-                <b>{asset.name}</b>
+                <b>{assetDisplayName(asset)}</b>
                 <small>قیمت فعلی: {money(asset.currentPrice)}</small>
               </span>
               <input
@@ -1467,7 +1482,7 @@ export function StockOrderModal({
           <span>حساب تسویهٔ معامله *</span>
           <select required value={form.sourceAssetId} onChange={(event) => setForm({ ...form, sourceAssetId: event.target.value })}>
             <option value="">حساب نقدی را انتخاب کنید</option>
-            {cashAccounts.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+            {cashAccounts.map((asset) => <option key={asset.id} value={asset.id}>{assetDisplayName(asset)}</option>)}
           </select>
           {!cashAccounts.length && <small className="negative-text">برای ثبت معاملهٔ بورس، ابتدا یک حساب نقدی در بخش دارایی‌ها تعریف کنید.</small>}
         </label>
@@ -1982,8 +1997,8 @@ export function AssetTransactionsModal({
 
   return (
     <Modal
-      title={isCash ? `گردش حساب «${asset.name}»` : `سوابق معاملات دارایی «${asset.name}»`}
-      subtitle={isCash ? "ماندهٔ پایان هر روز از ردیف‌های ثبت‌شده محاسبه شده است؛ با صورت‌حساب واقعی تطبیق دهید." : `مشاهده و مدیریت تمام معاملات ثبت‌شده برای ${asset.name} (${asset.category || "دارایی"})`}
+      title={isCash ? `گردش حساب «${assetDisplayName(asset)}»` : `سوابق معاملات دارایی «${assetDisplayName(asset)}»`}
+      subtitle={isCash ? "ماندهٔ پایان هر روز از ردیف‌های ثبت‌شده محاسبه شده است؛ با صورت‌حساب واقعی تطبیق دهید." : `مشاهده و مدیریت تمام معاملات ثبت‌شده برای ${assetDisplayName(asset)} (${asset.category || "دارایی"})`}
       onClose={onClose}
       wide
     >
@@ -2084,7 +2099,7 @@ export function AssetTransactionsModal({
               className="button primary small-btn"
               onClick={isBourse ? onAddOrder : onAddTx}
             >
-              + ثبت معامله جدید برای {asset.name}
+              + ثبت معامله جدید برای {assetDisplayName(asset)}
             </button>
           )}
         </div>
@@ -2296,7 +2311,7 @@ export function CapitalIncreaseModal({
               .filter((a) => assetMode(a) === "cash")
               .map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.category || "نقدینگی"})
+                  {assetDisplayName(a)} ({a.category || "نقدینگی"})
                 </option>
               ))}
           </select>
@@ -2484,7 +2499,7 @@ export function LiquidityTransferModal({
             <select value={fromId} onChange={(e) => setFromId(e.target.value)}>
               {liquidityAssets.map((a) => (
                 <option key={a.id} value={a.id} disabled={a.id === toId}>
-                  {a.name}
+                  {assetDisplayName(a)}
                 </option>
               ))}
             </select>
@@ -2505,7 +2520,7 @@ export function LiquidityTransferModal({
             <select value={toId} onChange={(e) => setToId(e.target.value)}>
               {liquidityAssets.map((a) => (
                 <option key={a.id} value={a.id} disabled={a.id === fromId}>
-                  {a.name}
+                  {assetDisplayName(a)}
                 </option>
               ))}
             </select>

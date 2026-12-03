@@ -47,6 +47,7 @@ import {
 } from "./components/Views";
 import { loadData, saveData } from "./lib/db";
 import {
+  assetDisplayName,
   assetMode,
   buildPurchaseFundingAllocation,
   calculateBourseSummary,
@@ -684,8 +685,8 @@ export default function App() {
   const confirmAssetDeletion = (asset: Asset) => {
     const related = data.transactions.filter((tx) => tx.assetId === asset.id);
     setConfirmState({
-      title: `حذف دارایی «${asset.name}»`,
-      message: `آیا از حذف دارایی «${asset.name}» و ${nf.format(related.length)} معاملهٔ وابسته به آن اطمینان دارید؟ این عمل غیرقابل بازگشت است.`,
+      title: `حذف دارایی «${assetDisplayName(asset)}»`,
+      message: `آیا از حذف دارایی «${assetDisplayName(asset)}» و ${nf.format(related.length)} معاملهٔ وابسته به آن اطمینان دارید؟ این عمل غیرقابل بازگشت است.`,
       onConfirm: () => {
         setData((prev) => {
           const cleared = prev.transactions.filter((tx) => tx.assetId === asset.id && !isGeneratedStockTransfer(tx))

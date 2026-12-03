@@ -61,6 +61,7 @@ import { describeTransactionNote } from "../lib/transactionDescriptions";
 import {
   CHART_TIME_RANGES,
   ChartTimeRange,
+  assetDisplayName,
   assetMode,
   buildPurchaseFundingAllocation,
   filterTimelineByRange,
@@ -461,7 +462,7 @@ export function DashboardView({
             <div className="asset-mini-card" key={item.asset.id}>
               <div className="asset-mini-top">
                 <span className="asset-badge" style={{ borderColor: item.asset.color }}>
-                  {item.asset.name}
+                  {assetDisplayName(item.asset)}
                 </span>
                 <span className={item.returnCapitalBase > 0
                   ? item.totalProfit >= 0 ? "badge-profit-pos" : "badge-profit-neg" : "pill-badge neutral"}>
@@ -615,7 +616,7 @@ export function DashboardView({
                 <div className="ranking-row" key={item.asset.id}>
                   <span className="rank-num">۰{idx + 1}</span>
                   <div className="rank-info">
-                    <b>{item.asset.name}</b>
+                    <b>{assetDisplayName(item.asset)}</b>
                     <small>
                       {nf.format(item.quantity)} {item.asset.unit || "واحد"}
                     </small>
@@ -2057,6 +2058,7 @@ export function AssetsView({
       const matchSearch =
         !search ||
         m.asset.name.toLowerCase().includes(search.toLowerCase()) ||
+        (m.asset.displayName && m.asset.displayName.toLowerCase().includes(search.toLowerCase())) ||
         (m.asset.category && m.asset.category.toLowerCase().includes(search.toLowerCase())) ||
         (m.asset.notes && m.asset.notes.toLowerCase().includes(search.toLowerCase()));
       const matchCat = selectedCat === "همه" || m.asset.category === selectedCat;
@@ -2223,9 +2225,9 @@ export function AssetsView({
             <div className="asset-card" key={item.asset.id}>
               <div className="asset-card-head">
                 <div className="asset-card-title">
-                  <h3>{item.asset.name}</h3>
+                  <h3>{assetDisplayName(item.asset)}</h3>
                   <InfoButton
-                    title={`محاسبات دارایی: ${item.asset.name}`}
+                    title={`محاسبات دارایی: ${assetDisplayName(item.asset)}`}
                     formula={
                       mode === "cash"
                         ? "مانده ریالی = مجموع واریزها + سودهای ماهانه + حاصل فروش سهام - خریدهای سهام - برداشت‌ها | سود کل = مجموع سودهای واریزی ماهانه"
@@ -2236,7 +2238,7 @@ export function AssetsView({
                     description={
                       mode === "cash"
                         ? `دارایی نقدی / صندوق حامی با سود روزشمار و ماهانه.`
-                        : `روش دقیق ارزیابی دارایی ${item.asset.name} در سبد سرمایه‌گذاری.`
+                        : `روش دقیق ارزیابی دارایی ${assetDisplayName(item.asset)} در سبد سرمایه‌گذاری.`
                     }
                     details={
                       mode === "cash"
@@ -2905,7 +2907,7 @@ export function TransactionsView({
             <option value="all">تمام دارایی‌ها</option>
             {data.assets.map((asset) => (
               <option key={asset.id} value={asset.id}>
-                {asset.name}
+                {assetDisplayName(asset)}
               </option>
             ))}
           </select>
@@ -4041,11 +4043,11 @@ function AssetPerformanceDetailRow({
                 className="hero-asset-avatar"
                 style={{ backgroundColor: asset.color || "var(--primary)" }}
               >
-                {asset.name.slice(0, 1)}
+                {assetDisplayName(asset).slice(0, 1)}
               </div>
               <div className="hero-asset-text">
                 <h4>
-                  {asset.name}
+                  {assetDisplayName(asset)}
                   <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--muted)" }}>
                     ({asset.unit || "واحد"})
                   </span>
@@ -4105,7 +4107,7 @@ function AssetPerformanceDetailRow({
                 className={`button secondary small-btn ${pdfSuccess ? "success-btn" : ""}`}
                 onClick={handleExportAssetPdf}
                 disabled={isExportingPdf}
-                title={`دریافت فایل PDF کارنامه اختصاصی و سوابق ${asset.name}`}
+                title={`دریافت فایل PDF کارنامه اختصاصی و سوابق ${assetDisplayName(asset)}`}
               >
                 {isExportingPdf ? (
                   <>
@@ -4729,7 +4731,7 @@ export function ReportsView({
     return [...metrics].sort((a, b) => {
       let cmp = 0;
       if (rankingSortKey === "name") {
-        cmp = a.asset.name.localeCompare(b.asset.name, "fa");
+        cmp = assetDisplayName(a.asset).localeCompare(assetDisplayName(b.asset), "fa");
       } else if (rankingSortKey === "share" || rankingSortKey === "marketValue") {
         cmp = a.marketValue - b.marketValue;
       } else if (rankingSortKey === "costBasis") {
@@ -4872,7 +4874,7 @@ export function ReportsView({
               description="دارایی که بیشترین ثروت و بازدهی ریالی را برای سبد شما ایجاد کرده است."
             />
           </div>
-          <h2 style={{ fontSize: "18px" }}>{bestAsset?.asset.name ?? "—"}</h2>
+          <h2 style={{ fontSize: "18px" }}>{bestAsset ? assetDisplayName(bestAsset.asset) : "—"}</h2>
           <p className="card-sub positive-text">
             {signedMoney(bestAsset?.totalProfit ?? 0)} ({bestAsset && bestAsset.returnCapitalBase > 0 ? percent(bestAsset.profitPercent) : "—"})
           </p>
@@ -4887,7 +4889,7 @@ export function ReportsView({
               description="دارایی با ضعیف‌ترین کارنامه، جهت بازبینی استراتژی یا ارزیابی حد ضرر."
             />
           </div>
-          <h2 style={{ fontSize: "18px" }}>{worstAsset?.asset.name ?? "—"}</h2>
+          <h2 style={{ fontSize: "18px" }}>{worstAsset ? assetDisplayName(worstAsset.asset) : "—"}</h2>
           <p className="card-sub negative-text">
             {signedMoney(worstAsset?.totalProfit ?? 0)} ({worstAsset && worstAsset.returnCapitalBase > 0 ? percent(worstAsset.profitPercent) : "—"})
           </p>
@@ -5207,13 +5209,13 @@ export function ReportsView({
                             onClick={() => toggleAssetExpand(item.asset.id)}
                             title={
                               isExpanded
-                                ? `بستن کارنامه و سوابق ${item.asset.name}`
-                                : `مشاهده کارنامه جامع، تحلیل خرید و فروش و بازدهی ${item.asset.name}`
+                                ? `بستن کارنامه و سوابق ${assetDisplayName(item.asset)}`
+                                : `مشاهده کارنامه جامع، تحلیل خرید و فروش و بازدهی ${assetDisplayName(item.asset)}`
                             }
                             aria-label={
                               isExpanded
-                                ? `بستن کارنامه ${item.asset.name}`
-                                : `مشاهده کارنامه ${item.asset.name}`
+                                ? `بستن کارنامه ${assetDisplayName(item.asset)}`
+                                : `مشاهده کارنامه ${assetDisplayName(item.asset)}`
                             }
                           >
                             <span className="expand-symbol">
@@ -5233,7 +5235,7 @@ export function ReportsView({
                                 className="asset-color-bar"
                                 style={{ backgroundColor: item.asset.color || "var(--primary)" }}
                               />
-                              <b className="asset-main-name">{item.asset.name}</b>
+                              <b className="asset-main-name">{assetDisplayName(item.asset)}</b>
                             </div>
                             <span className="asset-sub-cat">
                               {item.asset.category || "دارایی"} • {nf.format(item.quantity)}{" "}
