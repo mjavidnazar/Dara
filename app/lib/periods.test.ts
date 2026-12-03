@@ -87,6 +87,22 @@ test("carried holdings enter period 2 at break-even and only the in-period resul
   assert.equal(result.totalReturnBase, 1000);
 });
 
+test("a purchase paid from another account in the period is not new capital", () => {
+  const data = scenario();
+  // Gold account pays for a coin in-range: an internal movement, not outside money.
+  const internal = buy("t-internal", coin.id, 1, 50, "2026-04-20", { sourceAssetId: gold.id });
+  const carry = proposeCarryOver(data, "2026-03-31");
+  const period2: PortfolioPeriod = { id: "period-2", label: "دوره ۲", from: "2026-04-01", carryOver: carry, createdAt: "" };
+  const result = calculatePeriodPerformance(
+    periodDataset({ ...data, transactions: [...data.transactions, internal] }, period2),
+    "2026-04-01", "2026-04-30"
+  );
+  assert.ok(result);
+  assert.equal(result.openingValue, 900);
+  // Only the outside coin purchase (100) is new money; the internal one adds nothing.
+  assert.equal(result.totalReturnBase, 1000);
+});
+
 test("editing a carried price changes the entry value and therefore the period profit", () => {
   const data = scenario();
   const carry = proposeCarryOver(data, "2026-03-31").map((row) =>

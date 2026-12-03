@@ -1385,7 +1385,10 @@ export function calculatePeriodPerformance(
       // Net money put into the account during the range; withdrawals reduce it.
       const netFlow = flows.reduce((sum, tx) =>
         sum + (tx.type === "buy" ? safeNumber(tx.totalPrice) : -safeNumber(tx.totalPrice)), 0);
-      periodCapitalIn += freshIn;
+      // Only money from outside the portfolio is new capital; a buy paid from another
+      // account is an internal movement and was already counted when that account was funded.
+      periodCapitalIn += flows.reduce((sum, tx) => sum + (tx.type === "buy" && !tx.sourceAssetId
+        ? (endFunding.byPurchase.get(tx)?.outsideCapital ?? safeNumber(tx.totalPrice)) : 0), 0);
       const base = Math.max(0, openingValue) + freshIn;
       const profit = metric.marketValue - openingValue - netFlow;
       const ret = base > 0 ? (profit / base) * 100 : 0;
@@ -1417,7 +1420,9 @@ export function calculatePeriodPerformance(
         }, 0)
       : periodBuys.reduce((sum, tx) =>
           sum + (endFunding.byPurchase.get(tx)?.outsideCapital ?? safeNumber(tx.totalPrice)), 0);
-    periodCapitalIn += capitalIn;
+    periodCapitalIn += assetMode(metric.asset) === "cash" ? capitalIn
+      : periodBuys.reduce((sum, tx) => sum + (!tx.sourceAssetId
+        ? (endFunding.byPurchase.get(tx)?.outsideCapital ?? safeNumber(tx.totalPrice)) : 0), 0);
     let base = Math.max(0, safeNumber(opening?.marketValue)) + capitalIn;
     if (base <= 0 && grossBuys > 0) base = grossBuys;
 
@@ -1451,7 +1456,8 @@ export function calculatePeriodPerformance(
     const base = Math.max(0, openingStockSummary.currentValue) + freshStockBuys;
     return base > 0 ? base : grossStockBuys;
   })();
-  periodCapitalIn += freshStockBuys;
+  // Stock purchases are paid from the Hami cash pool; that pool's deposits are already
+  // counted above, so the stock purchases themselves are not new capital.
 
   const periodStockMetrics = closingStocks.map((metric) => {
     const opening = openingBySymbol.get(metric.symbol);
@@ -1518,12 +1524,17 @@ export function calculatePeriodPerformance(
     .reduce((sum, metric) => sum + (isCopyWithCarry(metric.asset)
       ? (copyOpeningValue.get(metric.asset.id) ?? 0)
       : metric.marketValue), 0);
-  const openingValue = nonStockOpeningValue + openingStockSummary.currentValue;
+  // A carried period starts from exactly the rows transferred at break-even (quantity × price,
+  // including edits made in the transfer review). Unlisted holdings are not part of it.
+  const carriedOpeningValue = carryOver === undefined ? null : carryOver.reduce(
+    (sum, row) => sum + Math.max(0, safeNumber(row.quantity)) * Math.max(0, safeNumber(row.price)), 0
+  );
+  const openingValue = carriedOpeningValue ?? nonStockOpeningValue + openingStockSummary.currentValue;
   const nonStockProfit = periodMetrics
     .filter((metric) => !isBourse(metric.asset.name))
     .reduce((sum, metric) => sum + metric.totalProfit, 0);
   const totalProfit = nonStockProfit + stockProfit;
-  // periodCapitalIn already includes in-range stock purchases funded from outside.
+  // Opening value (transferred holdings) plus genuinely new money added in the period.
   const totalReturnBase = Math.max(0, openingValue) + periodCapitalIn;
 
   return {
