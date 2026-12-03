@@ -311,10 +311,12 @@ export function AssetModal({
   initialAsset,
   onClose,
   onSave,
+  onDelete,
 }: {
   initialAsset?: Asset | null;
   onClose: () => void;
   onSave: (asset: Asset) => void;
+  onDelete?: () => void;
 }) {
   const [form, setForm] = useState({
     name: initialAsset?.name ?? "",
@@ -589,6 +591,16 @@ export function AssetModal({
         </label>
 
         <div className="modal-actions">
+          {isEditing && onDelete && (
+            <button
+              type="button"
+              className="button ghost danger"
+              onClick={onDelete}
+              style={{ marginInlineEnd: "auto" }}
+            >
+              <Trash2 size={14} /> حذف دارایی
+            </button>
+          )}
           <button type="button" className="button secondary" onClick={onClose}>
             انصراف
           </button>

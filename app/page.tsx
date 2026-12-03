@@ -689,6 +689,28 @@ export default function App() {
     });
   };
 
+  const confirmAssetDeletion = (asset: Asset) => {
+    const related = data.transactions.filter((tx) => tx.assetId === asset.id);
+    setConfirmState({
+      title: `حذف دارایی «${asset.name}»`,
+      message: `آیا از حذف دارایی «${asset.name}» و ${nf.format(related.length)} معاملهٔ وابسته به آن اطمینان دارید؟ این عمل غیرقابل بازگشت است.`,
+      onConfirm: () => {
+        setData((prev) => {
+          const cleared = prev.transactions.filter((tx) => tx.assetId === asset.id && !isGeneratedStockTransfer(tx))
+            .reduce((state, tx) => removeTransaction(state, tx), prev);
+          const assets = cleared.assets.filter((item) => item.id !== asset.id);
+          return {
+            ...cleared,
+            assets,
+            transactions: syncStockCashTransfers(cleared.transactions.filter((tx) => tx.assetId !== asset.id), cleared.stockOrders, assets),
+            prices: cleared.prices.filter((item) => item.assetId !== asset.id),
+          };
+        });
+        notify("دارایی و داده‌های وابسته حذف شد.");
+      },
+    });
+  };
+
   const confirmTransactionDeletion = (tx: Transaction) => {
     if (hasDuplicateTransactionId(tx)) {
       notify("چند تراکنش با این شناسه وجود دارد؛ حذف تکی امن نیست. فایل پشتیبان را بررسی کنید.", "error");
@@ -1095,44 +1117,11 @@ export default function App() {
                 setEditingAsset(asset);
                 setAssetModal(true);
               }}
-              onQuickTx={(asset: Asset) => {
-                setEditingTx(null);
-                setQuickTxAssetId(asset.id);
-                setTxModal(true);
-              }}
               onPrice={() => { setPriceFocusAssetId(null); setPriceFocusHistoryId(null); setPriceModal(true); }}
               onUpdateCopy={(asset: Asset) => setCopyModalAsset(asset)}
               onViewTransactions={(asset: Asset) => { setViewingTxFocusId(undefined); setViewingTxAsset(asset); }}
               onCapitalIncrease={(targetAssetId?: string) => openCapitalDeposit("آورده نقدی جدید", targetAssetId)}
-              onLiquidityTransfer={(defaultFromId?: string, defaultToId?: string) => {
-                if (defaultFromId) {
-                  setLiquidityFromId(defaultFromId);
-                  setLiquidityToId(defaultToId || (defaultFromId === "asset-bank" ? "asset-hami" : "asset-bank"));
-                }
-                setLiquidityModal(true);
-              }}
               onStockImport={() => stockImportRef.current?.click()}
-              onDelete={(asset: Asset) => {
-                const related = data.transactions.filter((tx) => tx.assetId === asset.id);
-                setConfirmState({
-                  title: `حذف دارایی «${asset.name}»`,
-                  message: `آیا از حذف دارایی «${asset.name}» و ${nf.format(related.length)} معاملهٔ وابسته به آن اطمینان دارید؟ این عمل غیرقابل بازگشت است.`,
-                  onConfirm: () => {
-                    setData((prev) => {
-                      const cleared = prev.transactions.filter((tx) => tx.assetId === asset.id && !isGeneratedStockTransfer(tx))
-                        .reduce((state, tx) => removeTransaction(state, tx), prev);
-                      const assets = cleared.assets.filter((item) => item.id !== asset.id);
-                      return {
-                        ...cleared,
-                        assets,
-                        transactions: syncStockCashTransfers(cleared.transactions.filter((tx) => tx.assetId !== asset.id), cleared.stockOrders, assets),
-                        prices: cleared.prices.filter((item) => item.assetId !== asset.id),
-                      };
-                    });
-                    notify("دارایی و داده‌های وابسته حذف شد.");
-                  },
-                });
-              }}
             />
           )}
 
@@ -1783,6 +1772,13 @@ export default function App() {
           onClose={() => {
             setAssetModal(false);
             setEditingAsset(null);
+          }}
+          onDelete={() => {
+            const asset = editingAsset;
+            if (!asset) return;
+            setAssetModal(false);
+            setEditingAsset(null);
+            confirmAssetDeletion(asset);
           }}
           onSave={(savedAsset) => {
             const mode = assetMode(savedAsset);

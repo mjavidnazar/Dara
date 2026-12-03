@@ -2010,13 +2010,10 @@ export function AssetsView({
   historicalMetrics,
   onAdd,
   onEdit,
-  onQuickTx,
   onPrice,
   onUpdateCopy,
-  onDelete,
   onViewTransactions,
   onCapitalIncrease,
-  onLiquidityTransfer,
   onStockImport,
 }: {
   metrics: AssetMetric[];
@@ -2027,13 +2024,10 @@ export function AssetsView({
   historicalMetrics?: AssetMetric[];
   onAdd: () => void;
   onEdit?: (asset: Asset) => void;
-  onQuickTx?: (asset: Asset) => void;
   onPrice: () => void;
   onUpdateCopy: (asset: Asset) => void;
-  onDelete: (asset: Asset) => void;
   onViewTransactions?: (asset: Asset) => void;
   onCapitalIncrease?: (targetAssetId?: string) => void;
-  onLiquidityTransfer?: (defaultFromId?: string, defaultToId?: string) => void;
   onStockImport?: () => void;
 }) {
   const [search, setSearch] = useState("");
@@ -2311,46 +2305,15 @@ export function AssetsView({
                     <Plus size={14} /> افزایش سرمایه
                   </button>
                 )}
-                {(item.asset.id === "asset-bank" ||
-                  item.asset.id === "asset-hami" ||
-                  item.asset.id === "asset-kian" ||
-                  item.asset.id === "asset-deposit-cash" ||
-                  item.asset.name.includes("دفتر گواهی")) &&
-                  onLiquidityTransfer && (
-                    <button
-                      type="button"
-                      className="button secondary small-btn"
-                      onClick={() =>
-                        onLiquidityTransfer(
-                          item.asset.id,
-                          item.asset.id === "asset-bank"
-                            ? "asset-deposit-cash"
-                            : "asset-bank"
-                        )
-                      }
-                      title="جابجایی نقدینگی بین حساب‌ها (دفتر گواهی ⇄ کیان ⇄ حامی ⇄ بانک)"
-                    >
-                      <ArrowRightLeft size={14} /> انتقال نقدینگی
-                    </button>
-                  )}
-                {onQuickTx && (
-                  <button
-                    type="button"
-                    className="button secondary small-btn"
-                    onClick={() => onQuickTx(item.asset)}
-                    title="ثبت معامله برای این دارایی"
-                  >
-                    <Plus size={14} /> معامله
-                  </button>
-                )}
                 {onEdit && (
                   <button
                     type="button"
-                    className="button ghost small-btn"
+                    className="button ghost small-btn icon-only"
                     onClick={() => onEdit(item.asset)}
                     title="ویرایش نام، قیمت و تنظیمات دارایی"
+                    aria-label="ویرایش دارایی"
                   >
-                    <Pencil size={14} /> ویرایش
+                    <Pencil size={14} />
                   </button>
                 )}
                 {mode === "copy" && (
@@ -2362,14 +2325,6 @@ export function AssetsView({
                     مانده دلاری
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="button ghost danger small-btn"
-                  onClick={() => onDelete(item.asset)}
-                  title="حذف دارایی"
-                >
-                  <Trash2 size={14} />
-                </button>
               </div>
             </div>
           );

@@ -53,7 +53,7 @@ test("a fully sold profitable asset uses all purchase costs, not its zero remain
 
   const markup = renderToStaticMarkup(createElement(AssetsView, {
     metrics: [item], stockSummary: calculateBourseSummary(),
-    onAdd: () => {}, onPrice: () => {}, onUpdateCopy: () => {}, onDelete: () => {},
+    onAdd: () => {}, onPrice: () => {}, onUpdateCopy: () => {},
   }));
   assert.ok(markup.includes(`>${percent(50)}</span>`), "Assets card shows the corrected ratio");
   assert.ok(!markup.includes(">+۱۰۰٪</span>"), "Assets card must not fabricate a 100% gain");
@@ -89,7 +89,7 @@ test("the Bourse asset badge equals ratio 3, using outside-capital buys rather t
     totalProfit: summary.toDateProfit, profitPercent: -99 };
   const markup = renderToStaticMarkup(createElement(AssetsView, {
     metrics: [item], stockSummary: summary,
-    onAdd: () => {}, onPrice: () => {}, onUpdateCopy: () => {}, onDelete: () => {},
+    onAdd: () => {}, onPrice: () => {}, onUpdateCopy: () => {},
   }));
   assert.ok(markup.includes(`>${percent(summary.toDateReturnPercent)}</span>`));
   assert.ok(!markup.includes(`>${percent(item.profitPercent)}</span>`), "stale asset metrics cannot alter the Bourse ratio");
@@ -109,7 +109,7 @@ test("without a valid stock purchase, the Bourse badge shows unavailable just li
   const [item] = metricsAt([bourse], [], [], asOf);
   const markup = renderToStaticMarkup(createElement(AssetsView, {
     metrics: [item], stockSummary: calculateBourseSummary(),
-    onAdd: () => {}, onPrice: () => {}, onUpdateCopy: () => {}, onDelete: () => {},
+    onAdd: () => {}, onPrice: () => {}, onUpdateCopy: () => {},
   }));
   assert.match(markup, /pill-badge neutral[^>]*>—<\/span>/);
 });
