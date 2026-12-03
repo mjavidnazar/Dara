@@ -2162,6 +2162,7 @@ export function AssetsView({
               ({capitalBase > 0 ? percent(totalFilteredProfit / capitalBase * 100) : "—"})
             </b>
           </span>
+          <div className="assets-summary-actions">
           <div className="asset-sort">
             <button
               type="button"
@@ -2207,6 +2208,7 @@ export function AssetsView({
               "سرمایه اولیه دوره برای کل پرتفوی محاسبه می‌شود؛ درصد سود در حالت فیلتر، سهم سود دارایی‌های نمایش‌داده‌شده از همین سرمایه است."
             ]}
           />
+          </div>
         </div>
       </div>
 
