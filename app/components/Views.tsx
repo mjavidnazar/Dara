@@ -678,6 +678,7 @@ export function StocksDashboardView({
   historicalItems,
   onSavePrices,
   onManagePrices,
+  onMarkFixedIncome,
   onSaveHamiInterest,
   onSaveHamiCashTransfer,
   onDividend,
@@ -692,6 +693,7 @@ export function StocksDashboardView({
   historicalItems?: StockSymbolMetric[];
   onSavePrices: (updates: StockPrice[]) => void;
   onManagePrices: () => void;
+  onMarkFixedIncome?: (symbol: string) => void;
   onSaveHamiInterest: (amount: number, date: string, note: string) => void;
   onSaveHamiCashTransfer?: (
     direction: "deposit" | "withdraw",
@@ -1201,6 +1203,17 @@ export function StocksDashboardView({
                   <tr key={item.symbol}>
                     <td>
                       <b className="stock-symbol">{item.symbol}</b>
+                      {onMarkFixedIncome && (
+                        <button
+                          type="button"
+                          className="button secondary"
+                          style={{ marginInlineStart: 8, padding: "2px 8px", fontSize: 11 }}
+                          title="این نماد صندوق درآمد ثابت است؛ سابقه‌اش به دارایی جداگانه منتقل می‌شود و با قیمت روز واحد ارزش‌گذاری می‌شود"
+                          onClick={() => onMarkFixedIncome(item.symbol)}
+                        >
+                          درآمد ثابت
+                        </button>
+                      )}
                     </td>
                     <td>{nf.format(item.quantity)}</td>
                     {breakEvenMode && (

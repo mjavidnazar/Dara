@@ -68,6 +68,7 @@ import {
   validIsoDate,
   calculatePeriodPerformance,
 } from "./lib/portfolio";
+import { markFixedIncomeSymbol, migrateFixedIncomeStocks } from "./lib/fixedIncome";
 import { ALL_PERIODS, CarryOverDialog, PeriodToolbar } from "./components/PeriodToolbar";
 import { PeriodsView } from "./components/PeriodsView";
 import {
@@ -686,6 +687,18 @@ export default function App() {
     });
   };
 
+  const confirmFixedIncomeSymbol = (symbol: string) => {
+    const preview = markFixedIncomeSymbol(data, symbol);
+    setConfirmState({
+      title: "انتقال به دارایی درآمد ثابت",
+      message: `نماد ${symbol} از بخش بورس خارج و به‌عنوان دارایی جداگانه ثبت می‌شود. ${preview.movedCount} سفارش، قیمت‌ها و سود نقدی پرداخت‌شدهٔ آن منتقل می‌شوند و ارزش آن از تعداد واحد × قیمت روز محاسبه می‌شود. تسویهٔ نقدی (حامی) بدون تغییر می‌ماند. ادامه می‌دهید؟`,
+      onConfirm: () => {
+        setData((prev) => markFixedIncomeSymbol(prev, symbol).data);
+        notify(`${symbol} به دارایی درآمد ثابت منتقل شد.`);
+      },
+    });
+  };
+
   const confirmTransactionDeletion = (tx: Transaction) => {
     if (hasDuplicateTransactionId(tx)) {
       notify("چند تراکنش با این شناسه وجود دارد؛ حذف تکی امن نیست. فایل پشتیبان را بررسی کنید.", "error");
@@ -1002,6 +1015,7 @@ export default function App() {
               breakEvenMode={Boolean(selectedPeriod?.carryOver)}
               historicalItems={lifetimeStockData}
               onManagePrices={() => { setStockPriceFocusId(null); setStockPriceModal(true); }}
+              onMarkFixedIncome={confirmFixedIncomeSymbol}
               onSavePrices={(updates: StockPrice[]) => {
                 setData((prev) => appendStockPrices(prev, updates));
                 notify(`${nf.format(updates.length)} قیمت سهام با موفقیت ثبت شد.`);
@@ -1757,10 +1771,15 @@ export default function App() {
                     data.assets
                   );
 
+                  const routed = migrateFixedIncomeStocks({ ...data, stockOrders: allOrders, transactions: synced }).data;
                   setData((prev) => ({
                     ...prev,
-                    stockOrders: allOrders,
-                    transactions: synced,
+                    stockOrders: routed.stockOrders,
+                    stockPrices: routed.stockPrices,
+                    stockDividends: routed.stockDividends,
+                    assets: routed.assets,
+                    prices: routed.prices,
+                    transactions: routed.transactions,
                   }));
 
                   setStockPreview(null);
@@ -2044,10 +2063,15 @@ export default function App() {
               updatedOrders = [order, ...(data.stockOrders || [])];
             }
             const updatedTxs = syncStockCashTransfers(data.transactions, updatedOrders, data.assets);
+            const routed = migrateFixedIncomeStocks({ ...data, stockOrders: updatedOrders, transactions: updatedTxs }).data;
             setData((prev) => ({
               ...prev,
-              stockOrders: updatedOrders,
-              transactions: updatedTxs,
+              stockOrders: routed.stockOrders,
+              stockPrices: routed.stockPrices,
+              stockDividends: routed.stockDividends,
+              assets: routed.assets,
+              prices: routed.prices,
+              transactions: routed.transactions,
             }));
             setStockOrderModal(false);
             setEditingStockOrder(null);

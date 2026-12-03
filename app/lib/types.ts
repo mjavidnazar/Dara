@@ -112,6 +112,8 @@ export interface AppSettings {
   hamiStatementLedgerMigrated?: boolean;
   bankClearingHidden?: boolean;
   kianStockMigrated?: boolean;
+  // Bourse symbols that are fixed-income funds; their history lives on a dedicated asset.
+  fixedIncomeSymbols?: string[];
   // Presentation order of transactions and stock orders within each date.
   // This is not a trade timestamp or evidence of the real settlement sequence.
   transactionDayOrder?: Record<string, string[]>;

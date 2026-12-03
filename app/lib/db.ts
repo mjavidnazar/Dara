@@ -153,6 +153,9 @@ export function sanitizePortfolioData(data: unknown): PortfolioData | null {
       hamiStatementLedgerMigrated: Boolean(raw.settings?.hamiStatementLedgerMigrated),
       bankClearingHidden: Boolean(raw.settings?.bankClearingHidden),
       kianStockMigrated: Boolean(raw.settings?.kianStockMigrated),
+      fixedIncomeSymbols: Array.isArray(raw.settings?.fixedIncomeSymbols)
+        ? raw.settings.fixedIncomeSymbols.filter((item: unknown): item is string => typeof item === "string" && item.trim() !== "")
+        : undefined,
       transactionDayOrder: sanitizeTransactionDayOrder(raw.settings?.transactionDayOrder),
     },
   };
