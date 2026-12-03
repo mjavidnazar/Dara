@@ -3213,3 +3213,12 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .period-status.open { background: #e4f4f0; color: #0b7668; }
 .period-status.closed { background: #f1f3f2; color: #5f7570; }
 .periods-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Fixed-income funds modal */
+.fixed-income-modal { gap: 1.1rem; }
+.fixed-income-section h4 { margin: 0 0 0.6rem; font-size: 12px; color: var(--ink); }
+.fixed-income-section .bulk-price-row { grid-template-columns: minmax(0, 1fr) auto; }
+.fixed-income-section .bulk-price-row b { font-size: 13px; }
+.fixed-income-section .bulk-price-row .button { white-space: nowrap; }
+.fixed-income-empty { margin: 0; color: var(--muted); font-size: 12px; }
+.fixed-income-badges { display: flex; flex-wrap: wrap; gap: 0.45rem; }

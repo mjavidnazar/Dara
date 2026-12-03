@@ -2559,9 +2559,8 @@ export function LiquidityTransferModal({
 }
 
 /**
- * One place to mark Bourse symbols as fixed-income funds. Ticking a symbol asks
- * the parent to move it (it confirms there); already-moved symbols are listed
- * for reference only.
+ * Lists Bourse symbols and lets the owner move a fixed-income fund to its own
+ * asset. Moving asks for confirmation in the parent; moved symbols are shown as badges.
  */
 export function FixedIncomeModal({
   symbols,
@@ -2569,36 +2568,47 @@ export function FixedIncomeModal({
   onMove,
   onClose,
 }: {
-  symbols: string[];
+  symbols: { symbol: string; orderCount: number }[];
   movedSymbols: string[];
   onMove: (symbol: string) => void;
   onClose: () => void;
 }) {
   return (
     <Modal
-      title="نمادهای درآمد ثابت"
-      subtitle="نمادی را که صندوق درآمد ثابت است انتخاب کنید. سابقهٔ آن از بورس به یک دارایی جدا منتقل می‌شود و ارزش آن با قیمت روز واحد محاسبه می‌شود."
+      title="صندوق‌های درآمد ثابت"
+      subtitle="نمادی که صندوق درآمد ثابت است را به دارایی جدا منتقل کنید. سابقهٔ معاملات و قیمت‌ها منتقل می‌شود و ارزش آن از قیمت روز واحد محاسبه می‌شود."
       onClose={onClose}
     >
-      <div className="modal-form">
-        {symbols.length === 0 ? (
-          <p className="empty-state">نماد بورسی فعالی برای انتقال وجود ندارد.</p>
-        ) : (
-          symbols.map((symbol) => (
-            <label key={symbol} className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={false}
-                onChange={() => onMove(symbol)}
-              />
-              <span>{symbol}</span>
-            </label>
-          ))
-        )}
+      <div className="modal-form fixed-income-modal">
+        <div className="fixed-income-section">
+          <h4>نمادهای بورسی</h4>
+          {symbols.length === 0 ? (
+            <p className="fixed-income-empty">نماد بورسی فعالی برای انتقال وجود ندارد.</p>
+          ) : (
+            <div className="bulk-price-list">
+              {symbols.map(({ symbol, orderCount }) => (
+                <div key={symbol} className="bulk-price-row">
+                  <span>
+                    <b>{symbol}</b>
+                    <small>{nf.format(orderCount)} معامله ثبت‌شده</small>
+                  </span>
+                  <button type="button" className="button secondary" onClick={() => onMove(symbol)}>
+                    انتقال به درآمد ثابت
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         {movedSymbols.length > 0 && (
-          <p>
-            منتقل‌شده به دارایی: {movedSymbols.join("، ")}
-          </p>
+          <div className="fixed-income-section">
+            <h4>منتقل‌شده به دارایی</h4>
+            <div className="fixed-income-badges">
+              {movedSymbols.map((symbol) => (
+                <span key={symbol} className="pill-badge positive">{symbol}</span>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </Modal>

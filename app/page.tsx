@@ -1884,7 +1884,10 @@ export default function App() {
       {/* Edit the exact stock quote flagged by the capital audit, without rewriting other days. */}
       {fixedIncomeModal && (
         <FixedIncomeModal
-          symbols={Array.from(new Set((data.stockOrders || []).map((o) => o.symbol))).sort()}
+          symbols={Array.from(
+            (data.stockOrders || []).reduce((counts, o) => counts.set(o.symbol, (counts.get(o.symbol) ?? 0) + 1), new Map<string, number>()),
+            ([symbol, orderCount]) => ({ symbol, orderCount })
+          ).sort((a, b) => a.symbol.localeCompare(b.symbol, "fa"))}
           movedSymbols={fixedIncomeSymbols(data)}
           onMove={(symbol) => {
             setFixedIncomeModal(false);
