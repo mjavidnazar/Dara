@@ -149,11 +149,12 @@ export function SortableHeader<T extends string>({
 }
 
 const tetherFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
-type AssetSortMode = "default" | "value" | "profit";
+type AssetSortMode = "default" | "value" | "profitAmount" | "profitPercent";
 const ASSET_SORT_OPTIONS: { id: AssetSortMode; label: string }[] = [
   { id: "default", label: "ترتیب پیش‌فرض" },
   { id: "value", label: "بیشترین ارزش موجودی" },
-  { id: "profit", label: "بیشترین سود" },
+  { id: "profitAmount", label: "بیشترین سود (تومان)" },
+  { id: "profitPercent", label: "بیشترین درصد سود" },
 ];
 
 const CASH_COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#db2777", "#059669", "#0891b2", "#65a30d"];
@@ -2066,9 +2067,25 @@ export function AssetsView({
     if (sortMode === "default") return filtered;
     const copy = [...filtered];
     if (sortMode === "value") copy.sort((a, b) => b.marketValue - a.marketValue);
-    if (sortMode === "profit") copy.sort((a, b) => b.totalProfit - a.totalProfit);
+    if (sortMode === "profitAmount") copy.sort((a, b) => b.totalProfit - a.totalProfit);
+    if (sortMode === "profitPercent") {
+      // Rank by the same percentage the card pill shows; cards without a defined return go last.
+      const rank = (item: AssetMetric) => {
+        const isBourseItem = item.asset.name === "بورس";
+        const defined = assetMode(item.asset) === "cash" || (isBourseItem
+          ? stockSummary.returnCapitalBase > 0 : item.returnCapitalBase > 0);
+        const raw = isBourseItem ? stockSummary.toDateReturnPercent : item.profitPercent;
+        return { defined, value: Number.isFinite(raw) ? raw : 0 };
+      };
+      copy.sort((a, b) => {
+        const ra = rank(a);
+        const rb = rank(b);
+        if (ra.defined !== rb.defined) return ra.defined ? -1 : 1;
+        return rb.value - ra.value;
+      });
+    }
     return copy;
-  }, [filtered, sortMode]);
+  }, [filtered, sortMode, stockSummary]);
 
   const totalFilteredValue = useMemo(
     () => filtered.reduce((sum, item) => sum + item.marketValue, 0),
