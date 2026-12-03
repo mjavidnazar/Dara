@@ -2223,12 +2223,6 @@ export function AssetsView({
             <div className="asset-card" key={item.asset.id}>
               <div className="asset-card-head">
                 <div className="asset-card-title">
-                  <span
-                    className="category-tag"
-                    style={{ borderRightColor: item.asset.color || "var(--primary)" }}
-                  >
-                    {item.asset.category}
-                  </span>
                   <h3>{item.asset.name}</h3>
                   <InfoButton
                     title={`محاسبات دارایی: ${item.asset.name}`}
