@@ -3238,3 +3238,19 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 
 /* Secondary figure inside a value, e.g. tether equivalent in parentheses */
 .muted-inline { color: var(--muted); font-weight: 400; font-size: 0.92em; }
+
+/* Asset cards: keep every element inside its card (long names and values wrap) */
+.asset-cards-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.asset-cards-grid > .asset-card,
+.asset-card { min-width: 0; overflow: hidden; }
+.asset-card-head { grid-template-columns: minmax(0, 1fr) auto; }
+.asset-card-head > .pill-badge { justify-self: end; max-width: 100%; white-space: normal; text-align: center; }
+.asset-card-title { min-width: 0; max-width: 100%; flex-wrap: wrap; row-gap: 6px; }
+.asset-card-title h3 { min-width: 0; overflow-wrap: anywhere; }
+.asset-card .category-tag { max-width: 100%; overflow-wrap: anywhere; }
+.body-val-row { flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.body-val-row strong { min-width: 0; overflow-wrap: anywhere; text-align: end; }
+.body-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.body-meta-grid > div { min-width: 0; }
+.body-meta-grid b { display: block; min-width: 0; overflow-wrap: anywhere; }
+.body-meta-grid .muted-inline { display: inline; }
