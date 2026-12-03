@@ -148,6 +148,7 @@ export function SortableHeader<T extends string>({
   );
 }
 
+const tetherFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
 const CASH_COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#db2777", "#059669", "#0891b2", "#65a30d"];
 
 export function DashboardView({
@@ -2241,7 +2242,25 @@ export function AssetsView({
                   {breakEvenMode && mode !== "cash" && !isBourse && (
                     <div>
                       <small>ارزش سر به سر موجودی</small>
-                      <b>{money(Math.max(0, item.averageCost) * Math.max(0, item.quantity))}</b>
+                      <b>
+                        {(() => {
+                          const breakEvenValue = Math.max(0, item.averageCost) * Math.max(0, item.quantity);
+                          if (mode !== "copy") return money(breakEvenValue);
+                          const rate = item.asset.currentPrice;
+                          const tether = rate > 0 ? breakEvenValue / rate : 0;
+                          return (
+                            <>
+                              {money(breakEvenValue)}{" "}
+                              <span
+                                className="muted-inline"
+                                title={`ارزش تتری با نرخ روز کپی‌ترید (${money(rate)} تومان هر تتر)`}
+                              >
+                                ({tether > 0 ? `${tetherFormat.format(tether)} تتر` : "—"})
+                              </span>
+                            </>
+                          );
+                        })()}
+                      </b>
                     </div>
                   )}
                   {mode !== "cash" && (

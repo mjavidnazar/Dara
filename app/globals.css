@@ -3235,3 +3235,6 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .cash-strip-dot { width: 8px; height: 8px; border-radius: 50%; }
 .cash-strip-item small { color: var(--muted); font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cash-strip-value { grid-column: 2; color: var(--ink); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Secondary figure inside a value, e.g. tether equivalent in parentheses */
+.muted-inline { color: var(--muted); font-weight: 400; font-size: 0.92em; }
