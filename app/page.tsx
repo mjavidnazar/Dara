@@ -36,6 +36,7 @@ import {
   StockPriceHistoryModal,
   StockDividendModal,
   TransactionModal,
+  FixedIncomeModal,
 } from "./components/Modals";
 import {
   AssetsView,
@@ -68,7 +69,7 @@ import {
   validIsoDate,
   calculatePeriodPerformance,
 } from "./lib/portfolio";
-import { markFixedIncomeSymbol, migrateFixedIncomeStocks } from "./lib/fixedIncome";
+import { fixedIncomeSymbols, markFixedIncomeSymbol, migrateFixedIncomeStocks } from "./lib/fixedIncome";
 import { ALL_PERIODS, CarryOverDialog, PeriodToolbar } from "./components/PeriodToolbar";
 import { PeriodsView } from "./components/PeriodsView";
 import {
@@ -318,6 +319,7 @@ export default function App() {
   const [priceFocusAssetId, setPriceFocusAssetId] = useState<string | null>(null);
   const [priceFocusHistoryId, setPriceFocusHistoryId] = useState<string | null>(null);
   const [stockPriceModal, setStockPriceModal] = useState(false);
+  const [fixedIncomeModal, setFixedIncomeModal] = useState(false);
   const [stockPriceFocusId, setStockPriceFocusId] = useState<string | null>(null);
   const [kianModal, setKianModal] = useState(false);
   const [hamiModal, setHamiModal] = useState(false);
@@ -1015,7 +1017,7 @@ export default function App() {
               breakEvenMode={Boolean(selectedPeriod?.carryOver)}
               historicalItems={lifetimeStockData}
               onManagePrices={() => { setStockPriceFocusId(null); setStockPriceModal(true); }}
-              onMarkFixedIncome={confirmFixedIncomeSymbol}
+              onManageFixedIncome={() => setFixedIncomeModal(true)}
               onSavePrices={(updates: StockPrice[]) => {
                 setData((prev) => appendStockPrices(prev, updates));
                 notify(`${nf.format(updates.length)} قیمت سهام با موفقیت ثبت شد.`);
@@ -1880,6 +1882,18 @@ export default function App() {
       )}
 
       {/* Edit the exact stock quote flagged by the capital audit, without rewriting other days. */}
+      {fixedIncomeModal && (
+        <FixedIncomeModal
+          symbols={Array.from(new Set((data.stockOrders || []).map((o) => o.symbol))).sort()}
+          movedSymbols={fixedIncomeSymbols(data)}
+          onMove={(symbol) => {
+            setFixedIncomeModal(false);
+            confirmFixedIncomeSymbol(symbol);
+          }}
+          onClose={() => setFixedIncomeModal(false)}
+        />
+      )}
+
       {stockPriceModal && (
         <StockPriceHistoryModal
           history={data.stockPrices}

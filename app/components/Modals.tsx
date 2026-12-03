@@ -2557,3 +2557,50 @@ export function LiquidityTransferModal({
     </Modal>
   );
 }
+
+/**
+ * One place to mark Bourse symbols as fixed-income funds. Ticking a symbol asks
+ * the parent to move it (it confirms there); already-moved symbols are listed
+ * for reference only.
+ */
+export function FixedIncomeModal({
+  symbols,
+  movedSymbols,
+  onMove,
+  onClose,
+}: {
+  symbols: string[];
+  movedSymbols: string[];
+  onMove: (symbol: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      title="نمادهای درآمد ثابت"
+      subtitle="نمادی را که صندوق درآمد ثابت است انتخاب کنید. سابقهٔ آن از بورس به یک دارایی جدا منتقل می‌شود و ارزش آن با قیمت روز واحد محاسبه می‌شود."
+      onClose={onClose}
+    >
+      <div className="modal-form">
+        {symbols.length === 0 ? (
+          <p className="empty-state">نماد بورسی فعالی برای انتقال وجود ندارد.</p>
+        ) : (
+          symbols.map((symbol) => (
+            <label key={symbol} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={false}
+                onChange={() => onMove(symbol)}
+              />
+              <span>{symbol}</span>
+            </label>
+          ))
+        )}
+        {movedSymbols.length > 0 && (
+          <p>
+            منتقل‌شده به دارایی: {movedSymbols.join("، ")}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
