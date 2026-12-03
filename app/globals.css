@@ -524,6 +524,10 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .asset-mini-card { background: var(--panel); border: 1px solid #e6ece9; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; transition: transform 0.15s ease; }
 .asset-mini-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .asset-mini-top { display: flex; align-items: center; justify-content: space-between; }
+/* Name chip in the performance cards: size to its text (the generic 39px icon size wrapped names letter by letter), truncate long names on one line, keep the % pill intact. */
+.asset-mini-top { gap: 8px; min-width: 0; }
+.asset-mini-top .asset-badge { width: auto; height: auto; min-width: 0; flex: 1 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
+.asset-mini-top > .badge-profit-pos, .asset-mini-top > .badge-profit-neg, .asset-mini-top > .pill-badge { flex-shrink: 0; }
 .asset-badge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; border-right: 3px solid; background: #f8faf9; color: var(--ink); }
 .badge-profit-pos { font-size: 11px; font-weight: 600; color: #0b8a63; background: #eaf8f2; padding: 2px 7px; border-radius: 12px; }
 .badge-profit-neg { font-size: 11px; font-weight: 600; color: #dc2626; background: #fef2f2; padding: 2px 7px; border-radius: 12px; }

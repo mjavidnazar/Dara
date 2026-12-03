@@ -1,5 +1,5 @@
 import type { Asset, AssetMetric } from "./types";
-import { assetMode, normalizeSymbol } from "./portfolio";
+import { assetDisplayName, assetMode, normalizeSymbol } from "./portfolio";
 
 export interface LiquidBalance {
   id: string;
@@ -22,6 +22,6 @@ export function liquidBalances(
 
   return metrics
     .filter((m): m is AssetMetric & { asset: Asset } => Boolean(m.asset) && isLiquid(m.asset))
-    .map((m) => ({ id: m.asset.id, label: m.asset.name, value: m.marketValue || 0 }))
+    .map((m) => ({ id: m.asset.id, label: assetDisplayName(m.asset), value: m.marketValue || 0 }))
     .filter((item) => Math.abs(item.value) >= 0.5);
 }

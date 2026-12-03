@@ -461,7 +461,7 @@ export function DashboardView({
           {investmentAssets.map((item) => (
             <div className="asset-mini-card" key={item.asset.id}>
               <div className="asset-mini-top">
-                <span className="asset-badge" style={{ borderColor: item.asset.color }}>
+                <span className="asset-badge" style={{ borderColor: item.asset.color }} title={assetDisplayName(item.asset)}>
                   {assetDisplayName(item.asset)}
                 </span>
                 <span className={item.returnCapitalBase > 0

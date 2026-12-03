@@ -29,3 +29,11 @@ test("without a designated symbol the fund is not liquidity, and zero balances a
   ], []);
   assert.deepEqual(items, []);
 });
+
+test("liquidity shows the display name but still matches fixed-income funds by their real symbol", () => {
+  const items = liquidBalances([
+    metric("asset-daric", "داریک", 1_002_466_392, { category: "صندوق سرمایه‌گذاری", symbol: "داریک", displayName: "صندوق درآمد ثابت" }),
+    metric("asset-bank", "بانک", 1_750_000_000, { category: "نقد", displayName: "حساب اصلی" }),
+  ], ["داریک"]);
+  assert.deepEqual(items.map((i) => [i.label, i.value]), [["صندوق درآمد ثابت", 1_002_466_392], ["حساب اصلی", 1_750_000_000]]);
+});
