@@ -196,6 +196,7 @@ test("copy-trade carry: the edited transferred balance is what the period opens 
   const copy = result.metrics.find((m) => m.asset.id === copyAsset.id);
   assert.ok(copy);
   assert.equal(copy.marketValue, 100000, "closing uses the current snapshot");
+  assert.equal(copy.usdProfit, 100, "tether profit: closing 1000 USD − carried 900 USD, no in-range flows");
   assert.equal(copy.totalProfit, 10000, "difference between closing and break-even opening is the period profit");
   assert.equal(copy.averageCost, 100, "break-even price per unit is the edited rate, not the earlier purchase rate");
 });

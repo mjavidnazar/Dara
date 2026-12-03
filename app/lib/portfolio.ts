@@ -369,6 +369,7 @@ export function metricsAt(
     let marketValue = 0;
     let unrealizedProfit = 0;
     let totalProfit = 0;
+    let usdProfit: number | undefined;
     let displayPrice = currentPrice;
     let displayQuantity = Math.max(0, quantity);
 
@@ -389,6 +390,8 @@ export function metricsAt(
       marketValue = copyUsd * copyRate;
       totalProfit = marketValue - Math.max(0, netInvested);
       unrealizedProfit = totalProfit;
+      const netUsdIn = list.reduce((sum, tx) => sum + (tx.type === "buy" ? 1 : -1) * safeNumber(tx.quantity), 0);
+      usdProfit = copyUsd - netUsdIn;
     } else if (mode === "fixed") {
       const firstDate = list[0]?.date;
       const days = firstDate
@@ -489,6 +492,7 @@ export function metricsAt(
         ? { ...asset, currentPrice: displayPrice, copyUsdRate: displayPrice }
         : mode !== "cash" && displayPrice !== asset.currentPrice
           ? { ...asset, currentPrice: displayPrice } : asset,
+      usdProfit,
       quantity: displayQuantity,
       averageCost,
       costBasis: Math.max(0, costBasis),
@@ -1389,6 +1393,7 @@ export function calculatePeriodPerformance(
       // account is an internal movement and was already counted when that account was funded.
       periodCapitalIn += flows.reduce((sum, tx) => sum + (tx.type === "buy" && !tx.sourceAssetId
         ? (endFunding.byPurchase.get(tx)?.outsideCapital ?? safeNumber(tx.totalPrice)) : 0), 0);
+      const netUsdFlow = flows.reduce((sum, tx) => sum + (tx.type === "buy" ? 1 : -1) * safeNumber(tx.quantity), 0);
       const base = Math.max(0, openingValue) + freshIn;
       const profit = metric.marketValue - openingValue - netFlow;
       const ret = base > 0 ? (profit / base) * 100 : 0;
@@ -1399,6 +1404,8 @@ export function calculatePeriodPerformance(
         averageCost: carriedQuantity > 0 ? openingValue / carriedQuantity
           : metric.quantity > 0 ? Math.max(0, netFlow) / metric.quantity : 0,
         totalProfit: profit,
+        // Carried USD balance is the opening; net USD put in during the range is removed.
+        usdProfit: metric.quantity - carriedQuantity - netUsdFlow,
         realizedProfit: 0,
         unrealizedProfit: profit,
         profitPercent: ret,

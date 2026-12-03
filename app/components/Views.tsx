@@ -2347,6 +2347,14 @@ export function AssetsView({
                     <b className={item.totalProfit >= 0 ? "positive-text" : "negative-text"}>
                       {signedMoney(item.totalProfit)}
                     </b>
+                    {mode === "copy" && item.usdProfit !== undefined && (
+                      <b
+                        className={`copy-usd-profit ${item.usdProfit >= 0 ? "positive-text" : "negative-text"}`}
+                        title="سود بر پایهٔ موجودی تتری، بدون اثر تغییر نرخ"
+                      >
+                        {item.usdProfit >= 0 ? "+" : "−"} {tetherFormat.format(Math.abs(item.usdProfit))} تتر
+                      </b>
+                    )}
                   </div>
                 </div>
 

@@ -160,6 +160,8 @@ export interface PortfolioData {
 
 export interface AssetMetric {
   asset: Asset;
+  /** Copy-trade only: profit of the USD/tether balance itself, excluding the toman rate effect. */
+  usdProfit?: number;
   quantity: number;
   averageCost: number;
   costBasis: number;
