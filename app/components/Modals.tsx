@@ -31,6 +31,7 @@ import {
   isCurrencyUnitAsset,
 } from "../lib/portfolio";
 import { linkedTransactions } from "../lib/transactionLinks";
+import { webPriceKeyFor } from "../lib/webPrices";
 import { describeTransactionNote } from "../lib/transactionDescriptions";
 import { compareRowsWithinDay, ledgerRowKey } from "../lib/transactionDayOrder";
 import type {
@@ -1118,6 +1119,46 @@ export function PriceModalBulk({
     return record ? { id: record.id, price: String(record.price), date: record.date } : null;
   });
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [webBusy, setWebBusy] = useState(false);
+  const [webMessage, setWebMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  // Reads the public pages on the server and records today's price for every asset that follows one.
+  const fetchWebPrices = async () => {
+    setWebBusy(true);
+    setWebMessage(null);
+    try {
+      const res = await fetch("/api/web-prices", { cache: "no-store" });
+      if (!res.ok) throw new Error(`خطای سرور (${res.status})`);
+      const data = (await res.json()) as {
+        prices: Record<string, { toman: number } | undefined>;
+        errors: Record<string, string | undefined>;
+      };
+      const followers = priceableAssets.filter((asset) => webPriceKeyFor(asset));
+      const updates = followers.flatMap((asset) => {
+        const toman = data.prices[webPriceKeyFor(asset)!]?.toman;
+        return toman && toman > 0 ? [{ assetId: asset.id, price: toman }] : [];
+      });
+      const failed = [...new Set(followers
+        .filter((asset) => !updates.some((u) => u.assetId === asset.id))
+        .map((asset) => assetDisplayName(asset)))];
+      if (!updates.length) {
+        const reasons = [...new Set(Object.values(data.errors).filter(Boolean))].join("، ");
+        throw new Error(`هیچ قیمتی دریافت نشد${reasons ? `: ${reasons}` : "."}`);
+      }
+      onSave(updates, todayIso());
+      setWebMessage({
+        kind: "ok",
+        text: `${updates.length} قیمت از وب برای امروز ثبت شد.${failed.length ? ` ناموفق: ${failed.join("، ")}.` : ""}`,
+      });
+    } catch (error) {
+      setWebMessage({
+        kind: "error",
+        text: `دریافت قیمت از وب انجام نشد: ${error instanceof Error ? error.message : "خطای ناشناخته"}`,
+      });
+    } finally {
+      setWebBusy(false);
+    }
+  };
 
   // Within a date, the last entry in the saved array is the effective quote.
   const sortedHistory = [...history].reverse().sort((a, b) =>
@@ -1168,6 +1209,14 @@ export function PriceModalBulk({
               />
             </label>
           ))}
+        </div>
+        <div className="web-price-row">
+          <button type="button" className="button secondary" disabled={webBusy} onClick={fetchWebPrices}>
+            {webBusy ? "در حال دریافت…" : "دریافت خودکار قیمت امروز"}
+          </button>
+          {webMessage && (
+            <small className={webMessage.kind === "ok" ? "positive-text" : "negative-text"}>{webMessage.text}</small>
+          )}
         </div>
         <div className="modal-actions">
           <button type="button" className="button secondary" onClick={onClose}>
