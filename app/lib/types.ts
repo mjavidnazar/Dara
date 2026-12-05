@@ -181,6 +181,8 @@ export interface AssetMetric {
   basePrice?: number;
   baseProfit?: number;
   baseProfitPercent?: number;
+  /** Crypto coin only: average cost per unit in its base unit (also the base-unit break-even price). */
+  baseAverageCost?: number;
   quantity: number;
   averageCost: number;
   costBasis: number;

@@ -82,6 +82,7 @@ import {
   uid,
   validIsoDate,
   isDateWithinRange,
+  exactQuantityText,
 } from "../lib/portfolio";
 import type { PurchaseFundingBreakdown } from "../lib/portfolio";
 
@@ -2006,6 +2007,10 @@ export function StocksDashboardView({
 }
 
 /** Average purchase cost from the full recorded history, independent of the selected period. */
+function historicalBaseAverageCost(historicalMetrics: AssetMetric[] | undefined, assetId: string): number {
+  return historicalMetrics?.find((metric) => metric.asset.id === assetId)?.baseAverageCost ?? 0;
+}
+
 function historicalAverageCost(historicalMetrics: AssetMetric[] | undefined, assetId: string): number {
   return historicalMetrics?.find((metric) => metric.asset.id === assetId)?.averageCost ?? 0;
 }
@@ -2101,32 +2106,6 @@ export function AssetsView({
     [filtered]
   );
 
-  // Crypto coins are grouped under their base unit (e.g. tether): value and growth in that unit and in toman.
-  // Not affected by the category filter, so the whole crypto wallet is always visible together.
-  const cryptoGroups = useMemo(() => {
-    const groups = new Map<string, {
-      baseId: string; baseName: string; baseValue: number; tomanValue: number;
-      tomanProfit: number; baseProfit: number; baseComplete: boolean; rows: AssetMetric[];
-    }>();
-    for (const item of metrics) {
-      const baseId = item.asset.baseAssetId;
-      if (!baseId) continue;
-      const base = metrics.find((metric) => metric.asset.id === baseId)?.asset;
-      const group = groups.get(baseId) ?? {
-        baseId,
-        baseName: base ? assetDisplayName(base) : "واحد پایه نامشخص",
-        baseValue: 0, tomanValue: 0, tomanProfit: 0, baseProfit: 0, baseComplete: true, rows: [],
-      };
-      group.baseValue += item.baseValue ?? 0;
-      group.tomanValue += item.marketValue;
-      group.tomanProfit += item.totalProfit;
-      if (item.baseProfit === undefined) group.baseComplete = false;
-      else group.baseProfit += item.baseProfit;
-      group.rows.push(item);
-      groups.set(baseId, group);
-    }
-    return Array.from(groups.values());
-  }, [metrics]);
 
   return (
     <div className="view-container">
@@ -2241,56 +2220,6 @@ export function AssetsView({
         </div>
       </div>
 
-      {cryptoGroups.length > 0 && (
-        <section className="crypto-panel">
-          <div className="section-head">
-            <h3 style={{ margin: 0 }}>کیف کریپتو</h3>
-            <small>ارزش و سود هر کوین در واحد پایه و به تومان</small>
-          </div>
-          {cryptoGroups.map((group) => (
-            <div className="crypto-group" key={group.baseId}>
-              <div className="crypto-group-head">
-                <span>واحد پایه: <b>{group.baseName}</b></span>
-                <span>ارزش: <b>{nf.format(Math.round(group.baseValue * 100) / 100)} {group.baseName}</b> ({money(group.tomanValue)})</span>
-                <span>
-                  سود تتری:{" "}
-                  <b className={group.baseComplete ? (group.baseProfit >= 0 ? "positive-text" : "negative-text") : ""}>
-                    {group.baseComplete ? `${group.baseProfit >= 0 ? "+" : "−"}${nf.format(Math.abs(Math.round(group.baseProfit * 100) / 100))} ${group.baseName}` : "—"}
-                  </b>
-                </span>
-                <span>
-                  سود تومانی:{" "}
-                  <b className={group.tomanProfit >= 0 ? "positive-text" : "negative-text"}>{signedMoney(group.tomanProfit)}</b>
-                </span>
-              </div>
-              <ul className="crypto-rows">
-                <li className="crypto-rows-head">
-                  <span>کوین</span><span>موجودی</span><span>ارزش ({group.baseName})</span>
-                  <span>ارزش (تومان)</span><span>رشد ({group.baseName})</span><span>رشد (تومان)</span>
-                </li>
-                {group.rows.map((row) => (
-                  <li key={row.asset.id}>
-                    <span className="crypto-name">{assetDisplayName(row.asset)}</span>
-                    <span>{nf.format(row.quantity)} {row.asset.unit || "واحد"}</span>
-                    <span>{row.baseValue === undefined ? "—" : nf.format(Math.round(row.baseValue * 100) / 100)}</span>
-                    <span>{money(row.marketValue)}</span>
-                    <span className={row.baseProfitPercent === undefined ? "" : row.baseProfitPercent >= 0 ? "positive-text" : "negative-text"}>
-                      {row.baseProfitPercent === undefined ? "—" : percent(row.baseProfitPercent)}
-                    </span>
-                    <span className={row.returnCapitalBase > 0 ? (row.totalProfit >= 0 ? "positive-text" : "negative-text") : ""}>
-                      {row.returnCapitalBase > 0 ? percent(row.profitPercent) : "—"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          <small className="crypto-note">
-            رشد تتری = سود در واحد پایه ÷ کل خریدهای آن واحد. رشد تومانی = سود تومانی ÷ سرمایهٔ تازهٔ تومانی خریدها؛ اختلاف این دو عدد، اثر تغییر نرخ تتر به تومان است.
-          </small>
-        </section>
-      )}
-
       <div className="assets-grid-full">
         {sorted.map((item) => {
           const mode = assetMode(item.asset);
@@ -2298,6 +2227,13 @@ export function AssetsView({
           const displayedPercent = isBourse ? stockSummary.toDateReturnPercent : item.profitPercent;
           const returnIsDefined = mode === "cash" || (isBourse
             ? stockSummary.returnCapitalBase > 0 : item.returnCapitalBase > 0);
+          // Crypto coins read in their base unit (e.g. tether) first; toman goes in brackets.
+          const isCoin = Boolean(item.asset.baseAssetId);
+          const baseAsset = isCoin ? metrics.find((metric) => metric.asset.id === item.asset.baseAssetId)?.asset : undefined;
+          const baseUnit = baseAsset ? assetDisplayName(baseAsset) : "واحد پایه";
+          const roundTwo = (value: number) => Math.round(value * 100) / 100;
+          const signedBase = (value: number) =>
+            `${value >= 0 ? "+" : "−"}${nf.format(Math.abs(roundTwo(value)))} ${baseUnit}`;
           return (
             <div className="asset-card" key={item.asset.id}>
               <div className="asset-card-head">
@@ -2334,10 +2270,14 @@ export function AssetsView({
                             "خریدهای قدیمیِ بدون برچسب برای سازگاری سرمایهٔ تازه شمرده می‌شوند؛ این نسبت بازده سالانه نیست."
                           ]
                         : [
-                            `موجودی فعلی: ${nf.format(item.quantity)} ${item.asset.unit || "واحد"} حاصل تفریق تمام فروش‌ها از خریدهاست.`,
+                            `موجودی فعلی: ${isCoin ? exactQuantityText(item.quantity) : nf.format(item.quantity)} ${item.asset.unit || "واحد"} حاصل تفریق تمام فروش‌ها از خریدهاست.`,
                             `مجموع خریدهای ثبت‌شده: ${money(item.totalGrossBuys)}؛ سهمِ سرمایهٔ تازهٔ بیرونی در مخرج بازده: ${money(item.returnCapitalBase)}.`,
-                            `میانگین بهای خرید موجودی فعلی: ${money(item.averageCost)} به ازای هر واحد است.`,
-                            `قیمت روز بازار: ${money(item.asset.currentPrice)} ثبت شده است.`,
+                            isCoin
+                              ? `میانگین بهای خرید موجودی فعلی: ${nf.format(roundTwo(item.baseAverageCost ?? 0))} ${baseAsset ? assetDisplayName(baseAsset) : "واحد پایه"} به ازای هر واحد است.`
+                              : `میانگین بهای خرید موجودی فعلی: ${money(item.averageCost)} به ازای هر واحد است.`,
+                            isCoin
+                              ? `قیمت روز بازار: ${nf.format(roundTwo(item.basePrice ?? 0))} ${baseAsset ? assetDisplayName(baseAsset) : "واحد پایه"} ثبت شده است.`
+                              : `قیمت روز بازار: ${money(item.asset.currentPrice)} ثبت شده است.`,
                             `ارزش ریالی روز: ${money(item.marketValue)} است.`
                           ]
                     }
@@ -2354,7 +2294,11 @@ export function AssetsView({
                         ? `سود کل نسبت به سرمایهٔ تازهٔ بیرونیِ خریدها (${money(item.returnCapitalBase)})؛ عواید فروشِ قبلی به‌طور خودکار در خریدهای ورود مجدد محاسبه شده است`
                         : "بدون خرید سرمایهٔ تازه از بیرون، درصد سود مخرجی برای محاسبه ندارد."}
                   >
-                    {returnIsDefined ? percent(displayedPercent) : "—"}
+                    {returnIsDefined
+                      ? isCoin && item.baseProfitPercent !== undefined
+                        ? `${percent(item.baseProfitPercent)} ${baseUnit} · ${percent(displayedPercent)} تومانی`
+                        : percent(displayedPercent)
+                      : "—"}
                   </span>
                 )}
               </div>
@@ -2369,22 +2313,31 @@ export function AssetsView({
                   <div>
                     <small>موجودی</small>
                     <b>
-                      {nf.format(item.quantity)} {item.asset.unit || "واحد"}
+                      {isCoin ? exactQuantityText(item.quantity) : nf.format(item.quantity)} {item.asset.unit || "واحد"}
                     </b>
                   </div>
                   {mode !== "cash" && (
                     <div>
                       <small>{breakEvenMode ? "میانگین خرید (معاملات ثبت‌شده)" : "میانگین خرید موجودی"}</small>
                       <b>{(() => {
+                        if (isCoin) {
+                          const baseAverage = breakEvenMode
+                            ? historicalBaseAverageCost(historicalMetrics, item.asset.id) : item.baseAverageCost ?? 0;
+                          return item.quantity > 0 && baseAverage > 0 ? `${nf.format(roundTwo(baseAverage))} ${baseUnit}` : "—";
+                        }
                         const average = breakEvenMode ? historicalAverageCost(historicalMetrics, item.asset.id) : item.averageCost;
                         return item.quantity > 0 && average > 0 ? money(average) : "—";
                       })()}</b>
                     </div>
                   )}
-                  {breakEvenMode && mode !== "cash" && !isBourse && (
+                  {(breakEvenMode || isCoin) && mode !== "cash" && !isBourse && (
                     <div>
                       <small>قیمت سر به سر هر واحد</small>
-                      <b>{item.quantity > 0 && item.averageCost > 0 ? money(item.averageCost) : "—"}</b>
+                      <b>
+                        {isCoin
+                          ? item.quantity > 0 && (item.baseAverageCost ?? 0) > 0 ? `${nf.format(roundTwo(item.baseAverageCost ?? 0))} ${baseUnit}` : "—"
+                          : item.quantity > 0 && item.averageCost > 0 ? money(item.averageCost) : "—"}
+                      </b>
                     </div>
                   )}
                   {breakEvenMode && mode !== "cash" && !isBourse && (
@@ -2414,14 +2367,25 @@ export function AssetsView({
                   {mode !== "cash" && (
                     <div>
                       <small>قیمت روز هر واحد</small>
-                      <b>{money(item.asset.currentPrice)}</b>
+                      <b>
+                        {isCoin && item.basePrice !== undefined
+                          ? `${nf.format(roundTwo(item.basePrice))} ${baseUnit}`
+                          : money(item.asset.currentPrice)}
+                      </b>
                     </div>
                   )}
                   <div>
                     <small>{dateFrom ? "سود / زیان بازه" : "سود / زیان کل"}</small>
-                    <b className={item.totalProfit >= 0 ? "positive-text" : "negative-text"}>
-                      {signedMoney(item.totalProfit)}
-                    </b>
+                    {isCoin && item.baseProfit !== undefined ? (
+                      <b className={item.baseProfit >= 0 ? "positive-text" : "negative-text"}>
+                        {signedBase(item.baseProfit)}{" "}
+                        <span className="muted-inline">({signedMoney(item.totalProfit)})</span>
+                      </b>
+                    ) : (
+                      <b className={item.totalProfit >= 0 ? "positive-text" : "negative-text"}>
+                        {signedMoney(item.totalProfit)}
+                      </b>
+                    )}
                     {mode === "copy" && item.usdProfit !== undefined && (
                       <b
                         className={`copy-usd-profit ${item.usdProfit >= 0 ? "positive-text" : "negative-text"}`}
@@ -4870,9 +4834,86 @@ export function ReportsView({
     [metrics, periodCapital, periodProfit, lifetimeMetrics, capitalReport, totalValue, lifetimeTotalProfit]
   );
 
+  // Crypto coins are grouped under their base unit (e.g. tether): value and growth in that unit and in toman.
+  // Not affected by the category filter, so the whole crypto wallet is always visible together.
+  const cryptoGroups = useMemo(() => {
+    const groups = new Map<string, {
+      baseId: string; baseName: string; baseValue: number; tomanValue: number;
+      tomanProfit: number; baseProfit: number; baseComplete: boolean; rows: AssetMetric[];
+    }>();
+    for (const item of metrics) {
+      const baseId = item.asset.baseAssetId;
+      if (!baseId) continue;
+      const base = metrics.find((metric) => metric.asset.id === baseId)?.asset;
+      const group = groups.get(baseId) ?? {
+        baseId,
+        baseName: base ? assetDisplayName(base) : "واحد پایه نامشخص",
+        baseValue: 0, tomanValue: 0, tomanProfit: 0, baseProfit: 0, baseComplete: true, rows: [],
+      };
+      group.baseValue += item.baseValue ?? 0;
+      group.tomanValue += item.marketValue;
+      group.tomanProfit += item.totalProfit;
+      if (item.baseProfit === undefined) group.baseComplete = false;
+      else group.baseProfit += item.baseProfit;
+      group.rows.push(item);
+      groups.set(baseId, group);
+    }
+    return Array.from(groups.values());
+  }, [metrics]);
+
   return (
     <div className="view-container">
       <ReportOverviewPanel overview={reportOverview} report={periodCapital ? { ...capitalReport, ...periodCapital } : capitalReport} />
+
+      {cryptoGroups.length > 0 && (
+        <section className="crypto-panel">
+          <div className="section-head">
+            <h3 style={{ margin: 0 }}>کیف کریپتو</h3>
+            <small>ارزش و سود هر کوین در واحد پایه و به تومان</small>
+          </div>
+          {cryptoGroups.map((group) => (
+            <div className="crypto-group" key={group.baseId}>
+              <div className="crypto-group-head">
+                <span>واحد پایه: <b>{group.baseName}</b></span>
+                <span>ارزش: <b>{nf.format(Math.round(group.baseValue * 100) / 100)} {group.baseName}</b> ({money(group.tomanValue)})</span>
+                <span>
+                  سود تتری:{" "}
+                  <b className={group.baseComplete ? (group.baseProfit >= 0 ? "positive-text" : "negative-text") : ""}>
+                    {group.baseComplete ? `${group.baseProfit >= 0 ? "+" : "−"}${nf.format(Math.abs(Math.round(group.baseProfit * 100) / 100))} ${group.baseName}` : "—"}
+                  </b>
+                </span>
+                <span>
+                  سود تومانی:{" "}
+                  <b className={group.tomanProfit >= 0 ? "positive-text" : "negative-text"}>{signedMoney(group.tomanProfit)}</b>
+                </span>
+              </div>
+              <ul className="crypto-rows">
+                <li className="crypto-rows-head">
+                  <span>کوین</span><span>موجودی</span><span>ارزش ({group.baseName})</span>
+                  <span>ارزش (تومان)</span><span>رشد ({group.baseName})</span><span>رشد (تومان)</span>
+                </li>
+                {group.rows.map((row) => (
+                  <li key={row.asset.id}>
+                    <span className="crypto-name">{assetDisplayName(row.asset)}</span>
+                    <span>{exactQuantityText(row.quantity)} {row.asset.unit || "واحد"}</span>
+                    <span>{row.baseValue === undefined ? "—" : nf.format(Math.round(row.baseValue * 100) / 100)}</span>
+                    <span>{money(row.marketValue)}</span>
+                    <span className={row.baseProfitPercent === undefined ? "" : row.baseProfitPercent >= 0 ? "positive-text" : "negative-text"}>
+                      {row.baseProfitPercent === undefined ? "—" : percent(row.baseProfitPercent)}
+                    </span>
+                    <span className={row.returnCapitalBase > 0 ? (row.totalProfit >= 0 ? "positive-text" : "negative-text") : ""}>
+                      {row.returnCapitalBase > 0 ? percent(row.profitPercent) : "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <small className="crypto-note">
+            رشد تتری = سود در واحد پایه ÷ کل خریدهای آن واحد. رشد تومانی = سود تومانی ÷ سرمایهٔ تازهٔ تومانی خریدها؛ اختلاف این دو عدد، اثر تغییر نرخ تتر به تومان است.
+          </small>
+        </section>
+      )}
       <CapitalHealthPanel
         report={capitalReport}
         data={data}

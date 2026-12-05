@@ -195,6 +195,12 @@ export function normalizeSymbol(value: unknown): string {
     .replace(/\s+/g, "");
 }
 
+/** Holdings exactly as entered (no rounding of decimals); up to 12 decimals, no trailing zeros. */
+const exactQuantityFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 12 });
+export function exactQuantityText(value: number): string {
+  return exactQuantityFormat.format(safeNumber(value));
+}
+
 /** Label to show for an asset; falls back to its real name when no display name is set. */
 export function assetDisplayName(asset?: Pick<Asset, "name" | "displayName">): string {
   return asset?.displayName?.trim() || asset?.name || "";
@@ -437,6 +443,7 @@ export function metricsAt(
       ? baseRealized + baseValue - baseCost : undefined;
     const baseProfitPercent = baseProfit !== undefined && totalBaseBuys > 0
       ? (baseProfit / totalBaseBuys) * 100 : undefined;
+    const baseAverageCost = isCoin && quantity > 0 ? Math.max(0, baseCost) / quantity : undefined;
 
     const netInvested = list.reduce(
       (sum, tx) => sum + (tx.type === "buy" ? safeNumber(tx.totalPrice) : -safeNumber(tx.totalPrice)),
@@ -574,6 +581,7 @@ export function metricsAt(
       basePrice: isCoin ? basePrice : undefined,
       baseProfit,
       baseProfitPercent,
+      baseAverageCost,
       quantity: displayQuantity,
       averageCost,
       costBasis: Math.max(0, costBasis),

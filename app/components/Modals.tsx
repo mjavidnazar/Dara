@@ -636,8 +636,6 @@ export function TransactionModal({
 }) {
   const initialAsset = editing?.assetId ?? defaultAssetId ?? data?.assets?.[0]?.id ?? "";
   const initialCash = assetMode(data.assets.find((asset) => asset.id === initialAsset)) === "cash";
-  // Today's toman rate of a crypto base unit (e.g. tether), from its latest dated price.
-  const baseRateOf = (base: Asset) => String(latestAssetPrice(data.prices, base.id)?.price ?? base.currentPrice);
   const initialAssetRecord = data.assets.find((asset) => asset.id === initialAsset);
   const initialCoinBase = !editing && initialAssetRecord?.baseAssetId
     ? data.assets.find((asset) => asset.id === initialAssetRecord.baseAssetId) : undefined;
@@ -658,10 +656,8 @@ export function TransactionModal({
     assetId: initialAsset,
     quantity: String((initialCash ? editing?.totalPrice : editing?.quantity) ?? ""),
     unitPrice: String(editing?.unitPrice ?? ""),
-    // Crypto coins: price per coin in its base unit, and the base unit's toman rate on the trade day.
+    // Crypto coins: price per coin in its base unit. The base unit's toman rate comes from its own price.
     basePrice: String(editing?.baseUnitPrice ?? ""),
-    baseRate: editing?.baseUnitPrice ? String(editing.unitPrice / editing.baseUnitPrice)
-      : initialCoinBase ? baseRateOf(initialCoinBase) : "",
     date: editing?.date ?? todayIso(),
     notes: editing?.notes ?? "",
     // Never infer outside capital for a new purchase: it might be funded internally.
@@ -683,7 +679,16 @@ export function TransactionModal({
   const cryptoBaseName = cryptoBase ? assetDisplayName(cryptoBase) : "واحد پایه";
   // A coin trade that moves money is always settled from (or into) its base account.
   const usesBaseAccount = isCrypto && (form.kind === "trade" || form.kind === "transfer");
-  const cryptoUnitPrice = num(form.basePrice) * num(form.baseRate);
+  // Toman rate of the base unit (e.g. tether) on the trade day, from its dated price (the latest one on or before that day).
+  // An existing trade keeps the rate it was saved with while its date is unchanged.
+  const storedCryptoRate = editing?.baseUnitPrice && editing.baseUnitPrice > 0
+    ? editing.unitPrice / editing.baseUnitPrice : undefined;
+  const reusesStoredRate = Boolean(editing && storedCryptoRate !== undefined && form.date === editing.date);
+  const datedBasePrice = isCrypto && cryptoBase ? latestAssetPrice(data.prices, cryptoBase.id, form.date) : undefined;
+  const cryptoRate = !isCrypto || !cryptoBase ? undefined
+    : reusesStoredRate ? storedCryptoRate : datedBasePrice?.price;
+  const cryptoRateDate = reusesStoredRate ? editing?.date : datedBasePrice?.date;
+  const cryptoUnitPrice = num(form.basePrice) * (cryptoRate ?? 0);
   const liquidAccounts = (data?.assets || []).filter(
     (asset) => assetMode(asset) === "cash" && asset.id !== form.assetId
   );
@@ -725,7 +730,7 @@ export function TransactionModal({
     const unitPrice = mode === "cash" ? 1 : isCrypto ? cryptoUnitPrice : num(form.unitPrice);
     // Do not erase an old account reference just because an unclassified row's
     // notes were saved without confirming what the cash movement represented.
-    if (quantity <= 0 || unitPrice <= 0 || (isCrypto && (!cryptoBase || num(form.basePrice) <= 0)) ||
+    if (quantity <= 0 || unitPrice <= 0 || (isCrypto && (!cryptoBase || num(form.basePrice) <= 0 || !(cryptoRate && cryptoRate > 0))) ||
         !form.assetId || !form.date ||
         ((!editing || editing.linkedTransactionId || editing.sourceAssetId || editing.destinationAssetId) && !form.kind)) return;
     const cashAccount = usesBaseAccount ? cryptoBase?.id
@@ -824,7 +829,7 @@ export function TransactionModal({
                 setForm({
                   ...form,
                   assetId: e.target.value,
-                  ...(!editing && pickedBase ? { kind: "trade", baseRate: baseRateOf(pickedBase) } : {}),
+                  ...(!editing && pickedBase ? { kind: "trade" } : {}),
                 });
               }}
             >
@@ -866,19 +871,21 @@ export function TransactionModal({
                   placeholder="0"
                 />
               </label>
-              <label>
-                <span>نرخ هر {cryptoBaseName} به تومان در همین روز *</span>
-                <input
-                  required
-                  inputMode="numeric"
-                  value={form.baseRate}
-                  onChange={(e) => setForm({ ...form, baseRate: e.target.value })}
-                  placeholder="0"
-                />
+              <div className="crypto-rate-note" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                <small style={{ color: "var(--muted)" }}>
+                  نرخ هر {cryptoBaseName} به تومان در این روز:{" "}
+                  <b>{cryptoRate ? money(cryptoRate) : "—"}</b>
+                  {cryptoRate && cryptoRateDate ? ` (قیمت ثبت‌شده در ${toPersianDate(cryptoRateDate)})` : ""}
+                </small>
+                {!cryptoRate && (
+                  <small className="negative-text">
+                    برای این تاریخ قیمت {cryptoBaseName} ثبت نشده است. ابتدا از «به‌روزرسانی قیمت‌ها» قیمت آن را وارد کنید.
+                  </small>
+                )}
                 <small style={{ color: "var(--muted)" }}>
                   معادل هر {selectedAsset?.unit || "واحد"}: {money(cryptoUnitPrice || 0)}
                 </small>
-              </label>
+              </div>
             </>
           )}
           {mode !== "cash" && !isCrypto && (

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeCapital } from "./capitalReport";
 import { upsertTransaction } from "./transactionLinks";
-import { formatUnitPrice, isCurrencyUnitAsset, metricsAt } from "./portfolio";
+import { exactQuantityText, formatUnitPrice, isCurrencyUnitAsset, metricsAt } from "./portfolio";
 import type { Asset, PortfolioData, Transaction } from "./types";
 
 const base = { color: "#000", createdAt: "2026-01-01" };
@@ -105,4 +105,27 @@ test("a coin exposes its base-unit price for the bulk price editor", () => {
   const coinMetric = metricsAt([{ ...tether, currentPrice: 120_000 }, btc], data.transactions, [], "2026-02-01")
     .find((m) => m.asset.id === btc.id)!;
   assert.equal(coinMetric.basePrice, 60_000, "the coin's base-unit price (USDT), not the toman value");
+});
+
+test("a coin reports its average cost and break-even price in the base unit", () => {
+  const data = buildScenario();
+  const assets = [{ ...tether, currentPrice: 120_000 }, btc];
+  const coinMetric = metricsAt(assets, data.transactions, [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.baseAverageCost, 50_000, "0.01 BTC cost 500 USDT, so 50,000 USDT per BTC");
+  assert.equal(coinMetric.basePrice, 60_000, "day price in USDT");
+});
+
+test("holdings keep the exact decimals that were entered", () => {
+  assert.equal(exactQuantityText(0.123456), "۰٫۱۲۳۴۵۶", "six decimals are kept, not rounded to two");
+  assert.equal(exactQuantityText(1.5), "۱٫۵");
+  assert.equal(exactQuantityText(0.00000001), "۰٫۰۰۰۰۰۰۰۱", "satoshi-sized amounts are kept");
+  assert.equal(exactQuantityText(1000), "۱٬۰۰۰");
+});
+
+test("percent growth is reported both in the base unit and in toman", () => {
+  const data = buildScenario();
+  const assets = [{ ...tether, currentPrice: 120_000 }, btc];
+  const coinMetric = metricsAt(assets, data.transactions, [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.baseProfitPercent, 20, "tether growth 20%");
+  assert.equal(Math.round(coinMetric.profitPercent), 44, "toman growth 44%");
 });
