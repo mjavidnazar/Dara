@@ -32,6 +32,15 @@ async function fetchText(url: string): Promise<string> {
   }
 }
 
+/** Keeps the network cause (e.g. ECONNRESET, ENOTFOUND, timeout) so the failure can be diagnosed. */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return "خطای ناشناخته";
+  if (error.name === "AbortError") return `زمان انتظار تمام شد (${TIMEOUT_MS / 1000} ثانیه)`;
+  const cause = (error as Error & { cause?: { code?: string; message?: string } }).cause;
+  const detail = cause?.code ?? cause?.message;
+  return detail ? `${error.message} (${detail})` : error.message;
+}
+
 /** Fetches each source page once and reads every key that lives on it. */
 export async function GET() {
   const keys = Object.keys(WEB_PRICE_SOURCES) as WebPriceKey[];
@@ -53,7 +62,7 @@ export async function GET() {
       const toman = source.unit === "toman" ? value : rialToToman(value);
       prices[key] = { toman, label: source.label };
     } catch (error) {
-      errors[key] = error instanceof Error ? error.message : "خطای ناشناخته";
+      errors[key] = describeError(error);
     }
   }));
   return NextResponse.json({ fetchedAt: new Date().toISOString(), prices, errors });
