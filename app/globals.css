@@ -362,6 +362,12 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .modal-head > button svg { width: 18px; }
 .modal-form, .details-body { display: flex; flex-direction: column; gap: 15px; padding: 20px 22px 22px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.modal-form label.checkbox-row { flex-direction: row; align-items: center; gap: 10px; cursor: pointer; }
+.modal-form label.checkbox-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: var(--primary); }
+.modal-form label.checkbox-row span { font-size: 12.5px; font-weight: 500; color: var(--ink); line-height: 1.6; }
+.color-picker-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 4px; }
+.color-circle-btn { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; flex: 0 0 auto; }
+.color-circle-btn.active { box-shadow: 0 0 0 2px var(--panel, #fff), 0 0 0 4px var(--primary); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 5px; }
 .type-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px; background: #f4f7f6; border-radius: 10px; }
 .type-toggle button { min-height: 42px; display: flex; align-items: center; justify-content: center; gap: 7px; color: #71807c; background: transparent; border: 0; border-radius: 8px; font-weight: 600; }

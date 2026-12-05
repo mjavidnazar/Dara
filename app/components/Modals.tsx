@@ -336,10 +336,6 @@ export function AssetModal({
     annualRate: initialAsset?.annualInterestRate ? String(initialAsset.annualInterestRate) : "",
     usdBalance: initialAsset?.copyUsdBalance ? String(initialAsset.copyUsdBalance) : "",
     usdRate: initialAsset?.copyUsdRate ? String(initialAsset.copyUsdRate) : "",
-    isDepositCertificate: Boolean(
-      initialAsset?.isDepositCertificate || (initialAsset && isDepositCertificate(initialAsset))
-    ),
-    depositSymbol: initialAsset?.depositSymbol ?? "",
     baseAssetId: initialAsset?.baseAssetId ?? "",
     isCurrencyUnit: Boolean(initialAsset && isCurrencyUnitAsset(initialAsset)),
   });
@@ -351,8 +347,11 @@ export function AssetModal({
   // Units other coins depend on cannot stop being units while those coins exist.
   const isDependedOn = Boolean(initialAsset && assets.some((asset) => asset.baseAssetId === initialAsset.id));
 
+  const keepsDeposit = Boolean(initialAsset && (initialAsset.isDepositCertificate || isDepositCertificate(initialAsset)));
+
   const preview = {
     ...form,
+    isDepositCertificate: keepsDeposit,
     id: initialAsset?.id ?? "preview",
     category: form.category,
     currentPrice: num(form.price),
@@ -369,7 +368,7 @@ export function AssetModal({
     if (!form.name || (!price && mode !== "fixed")) return;
 
     const defaultCat =
-      form.isDepositCertificate
+      keepsDeposit
         ? `گواهی سپرده ${form.name.trim()}`
         : form.baseAssetId
         ? "کریپتو"
@@ -389,7 +388,7 @@ export function AssetModal({
       displayName: form.displayName.trim() || undefined,
       symbol: mode === "stock" ? form.symbol.trim().toUpperCase() : form.symbol || undefined,
       category: form.category.trim() || defaultCat,
-      unit: form.isDepositCertificate
+      unit: keepsDeposit
         ? form.unit.trim() || "کیلوگرم"
         : mode === "stock"
         ? "سهم"
@@ -406,8 +405,8 @@ export function AssetModal({
       annualInterestRate: mode === "fixed" ? num(form.annualRate) : undefined,
       color: form.color || initialAsset?.color || assetColors[Math.floor(Math.random() * assetColors.length)],
       notes: form.notes.trim(),
-      isDepositCertificate: Boolean(form.isDepositCertificate),
-      depositSymbol: form.isDepositCertificate ? form.depositSymbol.trim() || undefined : undefined,
+      isDepositCertificate: keepsDeposit,
+      depositSymbol: keepsDeposit ? initialAsset?.depositSymbol : undefined,
       baseAssetId: form.baseAssetId || undefined,
       isCurrencyUnit: !form.baseAssetId && mode === "standard" && (form.isCurrencyUnit || isDependedOn) ? true : undefined,
       createdAt: initialAsset?.createdAt || new Date().toISOString(),
@@ -592,66 +591,6 @@ export function AssetModal({
             />
           </label>
         )}
-
-        {/* بخش گواهی سپرده کالایی (بورس کالا) */}
-        <div
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: "12px",
-            padding: "12px 14px",
-            backgroundColor: form.isDepositCertificate ? "rgba(15, 118, 110, 0.05)" : "transparent",
-            display: "flex",
-            flexDirection: "column",
-            gap: "10px",
-          }}
-        >
-          <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={form.isDepositCertificate}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setForm((prev) => ({
-                  ...prev,
-                  isDepositCertificate: checked,
-                  category:
-                    checked && (!prev.category || prev.category === "سرمایه‌گذاری")
-                      ? `گواهی سپرده ${prev.name.trim() || "کالایی"}`
-                      : prev.category,
-                  unit: checked && !prev.unit ? "کیلوگرم" : prev.unit,
-                }));
-              }}
-            />
-            <span style={{ fontWeight: 600, fontSize: "13.5px" }}>
-              این دارایی از نوع «گواهی سپرده کالایی» (بورس کالا) است
-            </span>
-          </label>
-
-          {form.isDepositCertificate && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "2px" }}>
-              <label>
-                <span style={{ fontSize: "12px" }}>نماد یا نام کالا در فایل اکسل بورس کالا</span>
-                <input
-                  list="deposit-symbol-presets"
-                  value={form.depositSymbol}
-                  onChange={(e) => setForm({ ...form, depositSymbol: e.target.value })}
-                  placeholder="مثلاً CopperCthd، ZincIngot، SteelRebar یا نام در کارگزاری…"
-                />
-                <datalist id="deposit-symbol-presets">
-                  <option value="CopperCthd(گواهی سپرده پیوسته مس کاتد)">مس کاتد</option>
-                  <option value="SteelRebar(گواهی سپرده پیوسته میلگرد)">میلگرد</option>
-                  <option value="ZincIngot(گواهی سپرده پیوسته شمش روی)">شمش روی</option>
-                  <option value="GoldBar(گواهی سپرده پیوسته شمش طلا)">شمش طلا</option>
-                  <option value="Coin(گواهی سپرده تمام سکه)">تمام سکه</option>
-                  <option value="Saffron(گواهی سپرده زعفران)">زعفران</option>
-                </datalist>
-              </label>
-              <small style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5" }}>
-                💡 با تعیین این نماد، هنگام ورود فایل اکسل صورتحساب کارگزاری، تمام معاملات، کارمزدها و هزینه‌های انبارداری به این دارایی متصل می‌شوند.
-              </small>
-            </div>
-          )}
-        </div>
 
         <label>
           <span>توضیحات و یادداشت</span>
