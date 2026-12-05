@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  parseArzTomanRow,
   parseShakhesbanLastTrade,
   parseTgjuCurrentRate,
   rialToToman,
@@ -37,17 +38,20 @@ export async function GET() {
   const urls = [...new Set(keys.map((key) => WEB_PRICE_SOURCES[key].url))];
   const pages = new Map<string, Promise<string>>(urls.map((url) => [url, fetchText(url)]));
 
-  const prices: Partial<Record<WebPriceKey, { rial: number; toman: number; label: string }>> = {};
+  const prices: Partial<Record<WebPriceKey, { toman: number; label: string }>> = {};
   const errors: Partial<Record<WebPriceKey, string>> = {};
   await Promise.all(keys.map(async (key) => {
     const source = WEB_PRICE_SOURCES[key];
     try {
       const html = await pages.get(source.url)!;
-      const rial = source.symbol
+      const value = source.symbol
         ? parseShakhesbanLastTrade(html, source.symbol)
-        : parseTgjuCurrentRate(html);
-      if (!rial) throw new Error("قیمت در صفحه پیدا نشد");
-      prices[key] = { rial, toman: rialToToman(rial), label: source.label };
+        : source.row
+          ? parseArzTomanRow(html, source.row)
+          : parseTgjuCurrentRate(html);
+      if (!value) throw new Error("قیمت در صفحه پیدا نشد");
+      const toman = source.unit === "toman" ? value : rialToToman(value);
+      prices[key] = { toman, label: source.label };
     } catch (error) {
       errors[key] = error instanceof Error ? error.message : "خطای ناشناخته";
     }

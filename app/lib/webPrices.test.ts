@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  parseArzTomanRow,
   parseShakhesbanLastTrade,
   parseTgjuCurrentRate,
   rialToToman,
@@ -57,6 +58,23 @@ test("assets follow the right source by their real name or deposit symbol", () =
 
 test("other assets do not follow any automatic source", () => {
   assert.equal(webPriceKeyFor({ name: "طلا و مسکوکات" }), undefined);
-  assert.equal(webPriceKeyFor({ name: "تتر" }), undefined);
   assert.equal(webPriceKeyFor({ name: "بیت‌کوین" }), undefined);
+});
+
+// Structure follows the public price table on console.arzdigital.com (toman column first).
+const arzHtml = `
+<table>
+<tr><th>دارایی</th><th>تومان</th><th>دلار</th><th>تغییر تومانی ۲۴ ساعت</th></tr>
+<tr><td>طلای ۱۸ عیار</td><td>۲۶٬۳۸۹٬۰۰۰</td><td>۸۸٫۱۱</td></tr>
+<tr><td>تتر (USDT)</td><td>۳۰۲٬۳۲۵</td><td>۰٫۹۹۸۶</td><td>‎−۱٫۱۰٪</td></tr>
+</table>`;
+
+test("the tether toman price is read from its row and is already in tomans", () => {
+  assert.equal(parseArzTomanRow(arzHtml, "تتر"), 302325);
+  assert.equal(parseArzTomanRow(arzHtml, "بیت‌کوین"), undefined);
+});
+
+test("tether assets follow the tether source (by name or category)", () => {
+  assert.equal(webPriceKeyFor({ name: "تتر" }), "tether");
+  assert.equal(webPriceKeyFor({ name: "دلار دیجیتال", category: "تتر" }), "tether");
 });
