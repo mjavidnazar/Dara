@@ -1807,7 +1807,9 @@ export default function App() {
       {/* Price Modal */}
       {priceModal && (
         <PriceModalBulk
-          assets={presentationMetrics.map((metric) => metric.asset)}
+          // Crypto coins show and take their prices in the base unit, not the converted toman value.
+          assets={presentationMetrics.map((metric) => metric.basePrice !== undefined
+            ? { ...metric.asset, currentPrice: metric.basePrice } : metric.asset)}
           history={data.prices}
           focusAssetId={priceFocusAssetId ?? undefined}
           focusHistoryId={priceFocusHistoryId ?? undefined}

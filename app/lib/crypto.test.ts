@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeCapital } from "./capitalReport";
 import { upsertTransaction } from "./transactionLinks";
-import { metricsAt } from "./portfolio";
+import { formatUnitPrice, isCurrencyUnitAsset, metricsAt } from "./portfolio";
 import type { Asset, PortfolioData, Transaction } from "./types";
 
 const base = { color: "#000", createdAt: "2026-01-01" };
@@ -84,4 +84,25 @@ test("audit accepts a coin trade whose tether leg is an internal transfer", () =
   const report = analyzeCapital(data, 0, 0, "2026-02-01");
   const pairIssues = report.issues.filter((issue) => issue.id.startsWith("pair-") || issue.id.startsWith("transfer-") || issue.id.startsWith("link-"));
   assert.deepEqual(pairIssues.map((issue) => issue.id), [], "no missing-counterpart or link errors");
+});
+
+test("only currency units can be base units: tether category or an explicit flag, never a coin or a plain holding", () => {
+  const bnb: Asset = { id: "asset-bnb", name: "BNB", category: "ارز و تتر", currentPrice: 20_000_000, isCurrencyUnit: true, ...base };
+  const gold: Asset = { id: "asset-gold", name: "طلا آب شده", category: "طلا آبشده", currentPrice: 1, ...base };
+  assert.equal(isCurrencyUnitAsset(tether), true, "tether category counts as a unit");
+  assert.equal(isCurrencyUnitAsset(bnb), true, "flagged BNB is a unit");
+  assert.equal(isCurrencyUnitAsset(gold), false, "gold is not a unit");
+  assert.equal(isCurrencyUnitAsset(btc), false, "a coin is not a unit");
+});
+
+test("prices are labelled in the unit they are typed in", () => {
+  assert.ok(formatUnitPrice(60_000, "تتر").endsWith(" تتر"), "coin price shows its base unit");
+  assert.ok(formatUnitPrice(60_000).includes("تومان"), "without a base the price is toman");
+});
+
+test("a coin exposes its base-unit price for the bulk price editor", () => {
+  const data = buildScenario();
+  const coinMetric = metricsAt([{ ...tether, currentPrice: 120_000 }, btc], data.transactions, [], "2026-02-01")
+    .find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.basePrice, 60_000, "the coin's base-unit price (USDT), not the toman value");
 });

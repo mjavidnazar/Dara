@@ -200,6 +200,18 @@ export function assetDisplayName(asset?: Pick<Asset, "name" | "displayName">): s
   return asset?.displayName?.trim() || asset?.name || "";
 }
 
+/** A holding that other crypto coins can be priced in: explicitly flagged, or a tether-category asset. */
+export function isCurrencyUnitAsset(asset?: Asset): boolean {
+  if (!asset || asset.baseAssetId || assetMode(asset) !== "standard") return false;
+  return asset.isCurrencyUnit === true || asset.category === "تتر";
+}
+
+/** Price text in the unit it is stored in: the base unit name for a crypto coin, toman otherwise. */
+export function formatUnitPrice(price: number, baseName?: string): string {
+  if (!baseName) return money(price);
+  return `${nf.format(Math.round(safeNumber(price) * 100) / 100)} ${baseName}`;
+}
+
 /** Crypto coin priced in another asset's unit (tether, BNB…). Checked before name-based rules. */
 export function cryptoBaseAsset(asset: Asset | undefined, assets: readonly Asset[]): Asset | undefined {
   if (!asset?.baseAssetId) return undefined;
@@ -559,6 +571,7 @@ export function metricsAt(
           ? { ...asset, currentPrice: displayPrice } : asset,
       usdProfit,
       baseValue,
+      basePrice: isCoin ? basePrice : undefined,
       baseProfit,
       baseProfitPercent,
       quantity: displayQuantity,

@@ -31,6 +31,8 @@ export interface Asset {
    * the base asset's own toman price converts them to toman.
    */
   baseAssetId?: string;
+  /** A currency unit other coins can be priced in (tether, BNB…). Tether-category assets count too. */
+  isCurrencyUnit?: boolean;
   lastValuationAt?: string;
   createdAt: string;
   isDepositCertificate?: boolean;
@@ -175,6 +177,8 @@ export interface AssetMetric {
   usdProfit?: number;
   /** Crypto coin only: value and growth measured in the base unit (e.g. tether). */
   baseValue?: number;
+  /** Crypto coin only: the price used for valuation, in its base unit. */
+  basePrice?: number;
   baseProfit?: number;
   baseProfitPercent?: number;
   quantity: number;

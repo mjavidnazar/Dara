@@ -27,6 +27,8 @@ import {
   uid,
   validIsoDate,
   latestAssetPrice,
+  formatUnitPrice,
+  isCurrencyUnitAsset,
 } from "../lib/portfolio";
 import { linkedTransactions } from "../lib/transactionLinks";
 import { describeTransactionNote } from "../lib/transactionDescriptions";
@@ -339,13 +341,15 @@ export function AssetModal({
     ),
     depositSymbol: initialAsset?.depositSymbol ?? "",
     baseAssetId: initialAsset?.baseAssetId ?? "",
+    isCurrencyUnit: Boolean(initialAsset && isCurrencyUnitAsset(initialAsset)),
   });
 
-  // A coin's base must be a plain holding priced per unit (e.g. tether or BNB): not cash, stock,
-  // fixed-income, copy-trade, or another coin.
+  // Price units: toman by default; a coin may be priced in a currency unit (tether, BNB…).
   const baseCandidates = assets.filter((asset) =>
-    asset.id !== initialAsset?.id && !asset.baseAssetId && assetMode(asset) === "standard");
+    asset.id !== initialAsset?.id && isCurrencyUnitAsset(asset));
   const selectedBase = assets.find((asset) => asset.id === form.baseAssetId);
+  // Units other coins depend on cannot stop being units while those coins exist.
+  const isDependedOn = Boolean(initialAsset && assets.some((asset) => asset.baseAssetId === initialAsset.id));
 
   const preview = {
     ...form,
@@ -405,6 +409,7 @@ export function AssetModal({
       isDepositCertificate: Boolean(form.isDepositCertificate),
       depositSymbol: form.isDepositCertificate ? form.depositSymbol.trim() || undefined : undefined,
       baseAssetId: form.baseAssetId || undefined,
+      isCurrencyUnit: !form.baseAssetId && mode === "standard" && (form.isCurrencyUnit || isDependedOn) ? true : undefined,
       createdAt: initialAsset?.createdAt || new Date().toISOString(),
     });
   };
@@ -492,22 +497,39 @@ export function AssetModal({
           </label>
         </div>
 
-        <label>
-          <span>دارایی واحد پایه (فقط برای کریپتو)</span>
-          <select
-            value={form.baseAssetId}
-            onChange={(e) => setForm({ ...form, baseAssetId: e.target.value })}
-          >
-            <option value="">ندارد؛ دارایی عادی است</option>
-            {baseCandidates.map((asset) => (
-              <option key={asset.id} value={asset.id}>{assetDisplayName(asset)}</option>
-            ))}
-          </select>
-          <small className="muted-inline">
-            برای بیت‌کوین یا BNB، واحد پایه را مثلاً «تتر» انتخاب کنید. قیمت این دارایی در آن واحد وارد می‌شود و دارا آن را به تومان تبدیل می‌کند.
-            {selectedBase ? ` قیمت‌ها به «${assetDisplayName(selectedBase)}» است.` : ""}
-          </small>
-        </label>
+        {(mode === "standard" || mode === "crypto") && (
+          <label>
+            <span>قیمت این دارایی را به کدام واحد وارد می‌کنید؟</span>
+            <select
+              value={form.baseAssetId}
+              onChange={(e) => setForm({ ...form, baseAssetId: e.target.value, isCurrencyUnit: false })}
+            >
+              <option value="">تومان (پیش‌فرض)</option>
+              {baseCandidates.map((asset) => (
+                <option key={asset.id} value={asset.id}>{assetDisplayName(asset)}</option>
+              ))}
+            </select>
+            <small className="muted-inline">
+              {selectedBase
+                ? `قیمت این دارایی به «${assetDisplayName(selectedBase)}» وارد می‌شود و دارا آن را با قیمت روز «${assetDisplayName(selectedBase)}» به تومان تبدیل می‌کند. فقط واحدهای پول (تتر، BNB و…) در این فهرست هستند.`
+                : "برای دارایی‌های معمولی تومان بماند. برای کریپتو (مثل بیت‌کوین) واحد پول مثل تتر یا BNB را انتخاب کنید؛ واحدهای پول از همین فهرست می‌آیند."}
+            </small>
+          </label>
+        )}
+        {mode === "standard" && !form.baseAssetId && (
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.isCurrencyUnit || isDependedOn}
+              disabled={isDependedOn}
+              onChange={(e) => setForm({ ...form, isCurrencyUnit: e.target.checked })}
+            />
+            <span>
+              این دارایی یک واحد پول است (مثل تتر یا BNB)
+              {isDependedOn ? " — کریپتوهایی به آن وابسته‌اند و تا زمان وجود آن‌ها این تیک برداشته نمی‌شود." : ""}
+            </span>
+          </label>
+        )}
 
         {mode === "copy" ? (
           <div className="form-grid">
@@ -543,7 +565,11 @@ export function AssetModal({
               />
             </label>
             <label>
-              <span>قیمت روز هر واحد (تومان) *</span>
+              <span>
+                {form.baseAssetId
+                  ? `قیمت روز هر واحد (به ${selectedBase ? assetDisplayName(selectedBase) : "واحد پایه"}) *`
+                  : "قیمت روز هر واحد (تومان) *"}
+              </span>
               <input
                 inputMode="numeric"
                 required
@@ -1144,6 +1170,11 @@ export function PriceModalBulk({
   // prices as today's prices or force a fake price for the Bourse/cash ledger.
   const priceableAssets = assets.filter((asset) => !["cash", "stock", "copy"].includes(assetMode(asset)))
     .sort((a, b) => Number(b.id === focusAssetId) - Number(a.id === focusAssetId));
+  // A crypto coin's prices are typed in its base unit (e.g. tether); show that unit next to them.
+  const baseNameOf = (asset?: Asset) => {
+    const base = asset?.baseAssetId ? assets.find((item) => item.id === asset.baseAssetId) : undefined;
+    return base ? assetDisplayName(base) : undefined;
+  };
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [date, setDate] = useState(todayIso());
   const [editing, setEditing] = useState<{ id: string; price: string; date: string } | null>(() => {
@@ -1190,14 +1221,14 @@ export function PriceModalBulk({
             <label className={`bulk-price-row ${focusAssetId === asset.id ? "focused" : ""}`} key={asset.id}>
               <span>
                 <b>{assetDisplayName(asset)}</b>
-                <small>قیمت فعلی: {money(asset.currentPrice)}</small>
+                <small>قیمت فعلی: {formatUnitPrice(asset.currentPrice, baseNameOf(asset))}</small>
               </span>
               <input
                 autoFocus={focusAssetId === asset.id}
                 inputMode="numeric"
                 value={prices[asset.id] ?? ""}
                 onChange={(e) => setPrices({ ...prices, [asset.id]: e.target.value })}
-                placeholder="قیمت جدید (خالی = بدون تغییر)"
+                placeholder={baseNameOf(asset) ? `قیمت جدید به ${baseNameOf(asset)} (خالی = بدون تغییر)` : "قیمت جدید (خالی = بدون تغییر)"}
               />
             </label>
           ))}
@@ -1259,7 +1290,7 @@ export function PriceModalBulk({
                     </div>
                   ) : (
                     <div style={{ display: "flex", gap: "14px", alignItems: "center" }}>
-                      <span>{money(item.price)}</span>
+                      <span>{formatUnitPrice(item.price, baseNameOf(asset))}</span>
                       <small style={{ color: "var(--muted)" }}>{toPersianDate(item.date)}</small>
                       <button
                         type="button"
