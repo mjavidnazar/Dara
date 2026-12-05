@@ -1,4 +1,4 @@
-import { hasValidTradeAmounts, isCashAccount, isGeneratedStockTransfer, uid, validIsoDate } from "./portfolio";
+import { hasValidTradeAmounts, isCashAccount, isGeneratedStockTransfer, safeNumber, uid, validIsoDate } from "./portfolio";
 import type { Attachment, PortfolioData, Transaction } from "./types";
 
 /** Legacy trade-created cash rows only had the parent's id in the note. */
@@ -128,12 +128,16 @@ export function upsertTransaction(
     const oldPair = oldPairs.find((item) => item.assetId === cashAssetId) || oldPairs[0];
     const pairId = oldPair?.id || uid("tx-pair");
     updated = { ...tx, kind: tx.kind === "transfer" ? "transfer" : "trade", linkedTransactionId: pairId };
+    // A cash account moves toman (quantity = amount). A crypto base account (e.g. tether)
+    // moves its own unit: quantity = coins × base price, and unitPrice = toman per base unit.
+    const pairQuantity = safeNumber(tx.baseUnitPrice) > 0
+      ? tx.quantity * safeNumber(tx.baseUnitPrice) : tx.totalPrice;
     pair = {
       id: pairId,
       assetId: cashAssetId,
       type: tx.type === "buy" ? "sell" : "buy",
-      quantity: tx.totalPrice,
-      unitPrice: 1,
+      quantity: pairQuantity,
+      unitPrice: pairQuantity > 0 ? tx.totalPrice / pairQuantity : 1,
       totalPrice: tx.totalPrice,
       date: tx.date,
       notes: tx.type === "buy" ? `برداشت بابت معامله ${tx.id}` : `واریز حاصل از معامله ${tx.id}`,

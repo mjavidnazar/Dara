@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { analyzeCapital } from "./capitalReport";
+import { upsertTransaction } from "./transactionLinks";
+import { metricsAt } from "./portfolio";
+import type { Asset, PortfolioData, Transaction } from "./types";
+
+const base = { color: "#000", createdAt: "2026-01-01" };
+const tether: Asset = { id: "asset-tether", name: "تتر", category: "تتر", unit: "USDT", currentPrice: 100_000, ...base };
+const btc: Asset = { id: "asset-btc", name: "بیت‌کوین", category: "کریپتو", unit: "BTC", baseAssetId: tether.id, currentPrice: 60_000, ...base };
+
+function emptyData(assets: Asset[], transactions: Transaction[]): PortfolioData {
+  return {
+    assets, transactions, prices: [], attachments: [], stockOrders: [], stockDividends: [],
+    stockPrices: [], settings: {}, fixedIncomeSymbols: [],
+  } as unknown as PortfolioData;
+}
+
+// Tether bought with toman, then 0.01 BTC bought from tether at 50,000 USDT per BTC.
+function buildScenario() {
+  const usdBuy: Transaction = {
+    id: "tx-usd", assetId: tether.id, type: "buy", quantity: 1000, unitPrice: 100_000, totalPrice: 100_000_000,
+    date: "2026-01-10", attachmentIds: [], createdAt: "2026-01-10T10:00:00Z",
+  };
+  const coinBuy: Transaction = {
+    id: "tx-btc", assetId: btc.id, type: "buy", quantity: 0.01, unitPrice: 5_000_000_000, totalPrice: 50_000_000,
+    baseUnitPrice: 50_000, sourceAssetId: tether.id, kind: "trade", purchaseCapitalType: "new_capital",
+    date: "2026-01-15", attachmentIds: [], createdAt: "2026-01-15T10:00:00Z",
+  };
+  // Same path the transaction form uses: upsert creates the tether leg of the trade.
+  return upsertTransaction(emptyData([tether, btc], [usdBuy]), coinBuy, []);
+}
+
+test("a coin trade from tether debits tether in USDT, not in toman", () => {
+  const data = buildScenario();
+  const leg = data.transactions.find((tx) => tx.assetId === tether.id && tx.type === "sell");
+  assert.ok(leg, "tether leg exists");
+  assert.equal(leg.quantity, 500, "500 USDT leaves the tether account");
+  assert.equal(leg.totalPrice, 50_000_000, "toman value of the leg matches the coin trade");
+  assert.equal(leg.unitPrice, 100_000, "unit price is toman per USDT");
+  assert.equal(leg.kind, "transfer");
+});
+
+test("crypto metrics: growth in the base unit and in toman are reported separately", () => {
+  const data = buildScenario();
+  // Tether's toman price rises from 100k to 120k; BTC stays at 60k USDT.
+  const assets = [{ ...tether, currentPrice: 120_000 }, btc];
+  const metrics = metricsAt(assets, data.transactions, [], "2026-02-01");
+  const coinMetric = metrics.find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.quantity, 0.01);
+  assert.equal(coinMetric.marketValue, 72_000_000, "0.01 BTC × 60,000 USDT × 120,000 toman");
+  assert.equal(coinMetric.baseValue, 600, "worth 600 USDT");
+  assert.equal(coinMetric.baseProfit, 100, "base-unit profit: 600 − 500 USDT paid");
+  assert.equal(coinMetric.baseProfitPercent, 20, "base-unit growth is 20%");
+  assert.equal(coinMetric.totalProfit, 22_000_000, "toman profit includes the tether rate effect");
+  assert.equal(Math.round(coinMetric.profitPercent), 44, "toman growth is 44%");
+
+  const usdMetric = metrics.find((m) => m.asset.id === tether.id)!;
+  assert.equal(usdMetric.quantity, 500, "500 USDT left");
+  assert.equal(usdMetric.marketValue, 60_000_000);
+  assert.equal(usdMetric.baseValue, undefined, "tether is not a coin");
+});
+
+test("historical valuation converts with the base price of that day", () => {
+  const data = buildScenario();
+  const coinMetric = metricsAt([tether, btc], data.transactions, [], "2026-01-20", undefined, false)
+    .find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.marketValue, 50_000_000, "on the purchase rate the value equals the cost");
+  assert.equal(coinMetric.baseProfit, 0);
+});
+
+test("a coin trade without a base price cannot show base growth", () => {
+  const legacy: Transaction = {
+    id: "tx-legacy", assetId: btc.id, type: "buy", quantity: 0.01, unitPrice: 5_000_000_000, totalPrice: 50_000_000,
+    date: "2026-01-15", attachmentIds: [], createdAt: "2026-01-15T10:00:00Z",
+  };
+  const coinMetric = metricsAt([tether, btc], [legacy], [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.baseProfit, undefined);
+  assert.equal(coinMetric.baseProfitPercent, undefined);
+});
+
+test("audit accepts a coin trade whose tether leg is an internal transfer", () => {
+  const data = buildScenario();
+  const report = analyzeCapital(data, 0, 0, "2026-02-01");
+  const pairIssues = report.issues.filter((issue) => issue.id.startsWith("pair-") || issue.id.startsWith("transfer-") || issue.id.startsWith("link-"));
+  assert.deepEqual(pairIssues.map((issue) => issue.id), [], "no missing-counterpart or link errors");
+});

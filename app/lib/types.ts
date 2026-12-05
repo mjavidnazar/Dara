@@ -25,6 +25,12 @@ export interface Asset {
   annualInterestRate?: number;
   copyUsdBalance?: number;
   copyUsdRate?: number;
+  /**
+   * Crypto coin: the asset whose unit prices this coin (e.g. tether or BNB).
+   * Coin prices (currentPrice and price history) are stored in that base unit;
+   * the base asset's own toman price converts them to toman.
+   */
+  baseAssetId?: string;
   lastValuationAt?: string;
   createdAt: string;
   isDepositCertificate?: boolean;
@@ -62,6 +68,8 @@ export interface Transaction {
   stockDividendId?: string;
   /** New outside capital, or automatic reinvestment of prior sale proceeds; unmarked legacy records remain unchanged. */
   purchaseCapitalType?: PurchaseCapitalType;
+  /** Crypto coin trades only: price per coin in the coin's base unit (e.g. USDT), at trade time. */
+  baseUnitPrice?: number;
   createdAt: string;
 }
 
@@ -165,6 +173,10 @@ export interface AssetMetric {
   asset: Asset;
   /** Copy-trade only: profit of the USD/tether balance itself, excluding the toman rate effect. */
   usdProfit?: number;
+  /** Crypto coin only: value and growth measured in the base unit (e.g. tether). */
+  baseValue?: number;
+  baseProfit?: number;
+  baseProfitPercent?: number;
   quantity: number;
   averageCost: number;
   costBasis: number;

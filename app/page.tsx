@@ -683,6 +683,12 @@ export default function App() {
   };
 
   const confirmAssetDeletion = (asset: Asset) => {
+    // A base unit (e.g. tether) still priced into a coin cannot disappear: the coin would lose its price.
+    const dependentCoins = data.assets.filter((item) => item.baseAssetId === asset.id);
+    if (dependentCoins.length) {
+      notify(`این دارایی واحد پایهٔ ${dependentCoins.length} کریپتو است (${dependentCoins.map((item) => assetDisplayName(item)).join("، ")}). ابتدا واحد پایهٔ آن‌ها را تغییر دهید.`, "error");
+      return;
+    }
     const related = data.transactions.filter((tx) => tx.assetId === asset.id);
     setConfirmState({
       title: `حذف دارایی «${assetDisplayName(asset)}»`,
@@ -1737,6 +1743,7 @@ export default function App() {
       {assetModal && (
         <AssetModal
           initialAsset={editingAsset}
+          assets={data.assets}
           onClose={() => {
             setAssetModal(false);
             setEditingAsset(null);

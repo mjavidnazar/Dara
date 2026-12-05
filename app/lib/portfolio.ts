@@ -200,7 +200,14 @@ export function assetDisplayName(asset?: Pick<Asset, "name" | "displayName">): s
   return asset?.displayName?.trim() || asset?.name || "";
 }
 
+/** Crypto coin priced in another asset's unit (tether, BNB…). Checked before name-based rules. */
+export function cryptoBaseAsset(asset: Asset | undefined, assets: readonly Asset[]): Asset | undefined {
+  if (!asset?.baseAssetId) return undefined;
+  return assets.find((item) => item.id === asset.baseAssetId && item.id !== asset.id && !item.baseAssetId);
+}
+
 export function assetMode(asset?: Asset) {
+  if (asset?.baseAssetId) return "crypto" as const;
   const name = String(asset?.name ?? "")
     .replaceAll("ي", "ی")
     .toLowerCase();
@@ -309,6 +316,28 @@ export function transactionLabel(tx: Pick<Transaction, "type" | "kind" | "notes"
   return tx.type === "buy" ? "واریز (تعیین‌نشده)" : "برداشت (تعیین‌نشده)";
 }
 
+/**
+ * Toman price of one unit of a crypto base asset (e.g. tether) on `asOf`:
+ * its dated price, else (for live views) its current price, else its last trade price.
+ */
+function baseTomanRate(
+  base: Asset | undefined,
+  transactions: Transaction[],
+  prices: PriceHistory[],
+  asOf: string,
+  allowCurrentPriceFallback: boolean,
+): number {
+  if (!base) return 0;
+  const priced = latestAssetPrice(prices, base.id, asOf)?.price;
+  if (priced !== undefined) return safeNumber(priced);
+  if (allowCurrentPriceFallback) return safeNumber(base.currentPrice);
+  const lastTrade = transactions
+    .filter((tx) => tx.assetId === base.id && validIsoDate(tx.date) && tx.date <= asOf && hasValidTradeAmounts(tx))
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.createdAt || "").localeCompare(b.createdAt || ""))
+    .pop();
+  return safeNumber(lastTrade?.unitPrice);
+}
+
 export function metricsAt(
   assets: Asset[] = [],
   transactions: Transaction[] = [],
@@ -331,6 +360,12 @@ export function metricsAt(
     let newCapitalBuys = 0;
     let totalGrossSells = 0;
     let totalBuyQty = 0;
+    // Crypto coins also track their cost and realized result in the base unit (e.g. tether).
+    const isCoin = Boolean(asset.baseAssetId);
+    let baseCost = 0;
+    let baseRealized = 0;
+    let totalBaseBuys = 0;
+    let baseComplete = true;
 
     const list = transactions
       .filter((t) => t.assetId === asset.id && validIsoDate(t.date) && t.date <= asOf && hasValidTradeAmounts(t))
@@ -345,12 +380,25 @@ export function metricsAt(
         totalGrossBuys += total;
         newCapitalBuys += fundingByPurchase.get(tx)?.outsideCapital ?? total;
         totalBuyQty += q;
+        const buyBaseUnit = safeNumber(tx.baseUnitPrice);
+        if (buyBaseUnit > 0) {
+          baseCost += q * buyBaseUnit;
+          totalBaseBuys += q * buyBaseUnit;
+        } else {
+          baseComplete = false;
+        }
         if (runningCashFlow > peakCapital) {
           peakCapital = runningCashFlow;
         }
       } else {
         const avg = quantity > 0 ? costBasis / quantity : 0;
         const soldCost = avg * q;
+        const sellBaseUnit = safeNumber(tx.baseUnitPrice);
+        const avgBase = quantity > 0 ? baseCost / quantity : 0;
+        const soldBase = avgBase * q;
+        baseCost -= soldBase;
+        if (sellBaseUnit > 0) baseRealized += q * sellBaseUnit - soldBase;
+        else baseComplete = false;
         quantity -= q;
         costBasis -= soldCost;
         realizedProfit += total - soldCost;
@@ -362,9 +410,21 @@ export function metricsAt(
     const latestPrice = latestAssetPrice(prices, asset.id, asOf);
     const historicalPrice = latestPrice?.price;
     // Past snapshots must never borrow today's undated quote: fall back to the last trade price.
-    const transactionPriceFallback = list.length ? safeNumber(list[list.length - 1].unitPrice) : 0;
-    const currentPrice = safeNumber(historicalPrice ??
+    const lastTrade = list[list.length - 1];
+    const transactionPriceFallback = lastTrade
+      ? safeNumber(isCoin ? lastTrade.baseUnitPrice : lastTrade.unitPrice) : 0;
+    const basePrice = safeNumber(historicalPrice ??
       (allowCurrentPriceFallback ? asset.currentPrice : transactionPriceFallback));
+    // Coin prices are in the base unit; convert with the base asset's toman price on the same date.
+    const baseRate = isCoin
+      ? baseTomanRate(cryptoBaseAsset(asset, assets), transactions, prices, asOf, allowCurrentPriceFallback)
+      : 1;
+    const currentPrice = isCoin ? basePrice * baseRate : basePrice;
+    const baseValue = isCoin ? Math.max(0, quantity) * basePrice : undefined;
+    const baseProfit = isCoin && baseComplete && baseValue !== undefined
+      ? baseRealized + baseValue - baseCost : undefined;
+    const baseProfitPercent = baseProfit !== undefined && totalBaseBuys > 0
+      ? (baseProfit / totalBaseBuys) * 100 : undefined;
 
     const netInvested = list.reduce(
       (sum, tx) => sum + (tx.type === "buy" ? safeNumber(tx.totalPrice) : -safeNumber(tx.totalPrice)),
@@ -498,6 +558,9 @@ export function metricsAt(
         : mode !== "cash" && displayPrice !== asset.currentPrice
           ? { ...asset, currentPrice: displayPrice } : asset,
       usdProfit,
+      baseValue,
+      baseProfit,
+      baseProfitPercent,
       quantity: displayQuantity,
       averageCost,
       costBasis: Math.max(0, costBasis),

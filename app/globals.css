@@ -524,6 +524,21 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 .asset-mini-card { background: var(--panel); border: 1px solid #e6ece9; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; transition: transform 0.15s ease; }
 .asset-mini-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .asset-mini-top { display: flex; align-items: center; justify-content: space-between; }
+
+/* Crypto wallet panel: one block per base unit; rows align in six columns and stack on narrow screens. */
+.crypto-panel { background: var(--panel); border: 1px solid #e6ece9; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; }
+.crypto-group { display: flex; flex-direction: column; gap: 8px; }
+.crypto-group-head { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); padding-bottom: 8px; border-bottom: 1px solid #f0f4f2; }
+.crypto-group-head b { color: var(--ink); font-weight: 700; }
+.crypto-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.crypto-rows li { display: grid; grid-template-columns: minmax(120px, 1.4fr) repeat(5, minmax(90px, 1fr)); gap: 8px; align-items: center; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.crypto-rows li.crypto-rows-head { font-size: 11px; color: var(--muted); }
+.crypto-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crypto-note { color: var(--muted); font-size: 11px; line-height: 1.8; }
+@media (max-width: 720px) {
+  .crypto-rows li { grid-template-columns: 1fr 1fr; }
+  .crypto-rows li.crypto-rows-head { display: none; }
+}
 /* Name chip in the performance cards: size to its text (the generic 39px icon size wrapped names letter by letter), truncate long names on one line, keep the % pill intact. */
 .asset-mini-top { gap: 8px; min-width: 0; }
 .asset-mini-top .asset-badge { width: auto; height: auto; min-width: 0; flex: 1 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }

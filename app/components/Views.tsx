@@ -2101,6 +2101,33 @@ export function AssetsView({
     [filtered]
   );
 
+  // Crypto coins are grouped under their base unit (e.g. tether): value and growth in that unit and in toman.
+  // Not affected by the category filter, so the whole crypto wallet is always visible together.
+  const cryptoGroups = useMemo(() => {
+    const groups = new Map<string, {
+      baseId: string; baseName: string; baseValue: number; tomanValue: number;
+      tomanProfit: number; baseProfit: number; baseComplete: boolean; rows: AssetMetric[];
+    }>();
+    for (const item of metrics) {
+      const baseId = item.asset.baseAssetId;
+      if (!baseId) continue;
+      const base = metrics.find((metric) => metric.asset.id === baseId)?.asset;
+      const group = groups.get(baseId) ?? {
+        baseId,
+        baseName: base ? assetDisplayName(base) : "واحد پایه نامشخص",
+        baseValue: 0, tomanValue: 0, tomanProfit: 0, baseProfit: 0, baseComplete: true, rows: [],
+      };
+      group.baseValue += item.baseValue ?? 0;
+      group.tomanValue += item.marketValue;
+      group.tomanProfit += item.totalProfit;
+      if (item.baseProfit === undefined) group.baseComplete = false;
+      else group.baseProfit += item.baseProfit;
+      group.rows.push(item);
+      groups.set(baseId, group);
+    }
+    return Array.from(groups.values());
+  }, [metrics]);
+
   return (
     <div className="view-container">
       <div className="view-toolbar">
@@ -2213,6 +2240,56 @@ export function AssetsView({
           </div>
         </div>
       </div>
+
+      {cryptoGroups.length > 0 && (
+        <section className="crypto-panel">
+          <div className="section-head">
+            <h3 style={{ margin: 0 }}>کیف کریپتو</h3>
+            <small>ارزش و سود هر کوین در واحد پایه و به تومان</small>
+          </div>
+          {cryptoGroups.map((group) => (
+            <div className="crypto-group" key={group.baseId}>
+              <div className="crypto-group-head">
+                <span>واحد پایه: <b>{group.baseName}</b></span>
+                <span>ارزش: <b>{nf.format(Math.round(group.baseValue * 100) / 100)} {group.baseName}</b> ({money(group.tomanValue)})</span>
+                <span>
+                  سود تتری:{" "}
+                  <b className={group.baseComplete ? (group.baseProfit >= 0 ? "positive-text" : "negative-text") : ""}>
+                    {group.baseComplete ? `${group.baseProfit >= 0 ? "+" : "−"}${nf.format(Math.abs(Math.round(group.baseProfit * 100) / 100))} ${group.baseName}` : "—"}
+                  </b>
+                </span>
+                <span>
+                  سود تومانی:{" "}
+                  <b className={group.tomanProfit >= 0 ? "positive-text" : "negative-text"}>{signedMoney(group.tomanProfit)}</b>
+                </span>
+              </div>
+              <ul className="crypto-rows">
+                <li className="crypto-rows-head">
+                  <span>کوین</span><span>موجودی</span><span>ارزش ({group.baseName})</span>
+                  <span>ارزش (تومان)</span><span>رشد ({group.baseName})</span><span>رشد (تومان)</span>
+                </li>
+                {group.rows.map((row) => (
+                  <li key={row.asset.id}>
+                    <span className="crypto-name">{assetDisplayName(row.asset)}</span>
+                    <span>{nf.format(row.quantity)} {row.asset.unit || "واحد"}</span>
+                    <span>{row.baseValue === undefined ? "—" : nf.format(Math.round(row.baseValue * 100) / 100)}</span>
+                    <span>{money(row.marketValue)}</span>
+                    <span className={row.baseProfitPercent === undefined ? "" : row.baseProfitPercent >= 0 ? "positive-text" : "negative-text"}>
+                      {row.baseProfitPercent === undefined ? "—" : percent(row.baseProfitPercent)}
+                    </span>
+                    <span className={row.returnCapitalBase > 0 ? (row.totalProfit >= 0 ? "positive-text" : "negative-text") : ""}>
+                      {row.returnCapitalBase > 0 ? percent(row.profitPercent) : "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <small className="crypto-note">
+            رشد تتری = سود در واحد پایه ÷ کل خریدهای آن واحد. رشد تومانی = سود تومانی ÷ سرمایهٔ تازهٔ تومانی خریدها؛ اختلاف این دو عدد، اثر تغییر نرخ تتر به تومان است.
+          </small>
+        </section>
+      )}
 
       <div className="assets-grid-full">
         {sorted.map((item) => {

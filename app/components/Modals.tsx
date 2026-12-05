@@ -26,6 +26,7 @@ import {
   transactionLabel,
   uid,
   validIsoDate,
+  latestAssetPrice,
 } from "../lib/portfolio";
 import { linkedTransactions } from "../lib/transactionLinks";
 import { describeTransactionNote } from "../lib/transactionDescriptions";
@@ -310,11 +311,13 @@ export function CopyBalanceModal({
 
 export function AssetModal({
   initialAsset,
+  assets = [],
   onClose,
   onSave,
   onDelete,
 }: {
   initialAsset?: Asset | null;
+  assets?: Asset[];
   onClose: () => void;
   onSave: (asset: Asset) => void;
   onDelete?: () => void;
@@ -335,7 +338,14 @@ export function AssetModal({
       initialAsset?.isDepositCertificate || (initialAsset && isDepositCertificate(initialAsset))
     ),
     depositSymbol: initialAsset?.depositSymbol ?? "",
+    baseAssetId: initialAsset?.baseAssetId ?? "",
   });
+
+  // A coin's base must be a plain holding priced per unit (e.g. tether or BNB): not cash, stock,
+  // fixed-income, copy-trade, or another coin.
+  const baseCandidates = assets.filter((asset) =>
+    asset.id !== initialAsset?.id && !asset.baseAssetId && assetMode(asset) === "standard");
+  const selectedBase = assets.find((asset) => asset.id === form.baseAssetId);
 
   const preview = {
     ...form,
@@ -357,6 +367,8 @@ export function AssetModal({
     const defaultCat =
       form.isDepositCertificate
         ? `گواهی سپرده ${form.name.trim()}`
+        : form.baseAssetId
+        ? "کریپتو"
         : mode === "fixed"
         ? "صندوق درآمد ثابت"
         : mode === "copy"
@@ -392,6 +404,7 @@ export function AssetModal({
       notes: form.notes.trim(),
       isDepositCertificate: Boolean(form.isDepositCertificate),
       depositSymbol: form.isDepositCertificate ? form.depositSymbol.trim() || undefined : undefined,
+      baseAssetId: form.baseAssetId || undefined,
       createdAt: initialAsset?.createdAt || new Date().toISOString(),
     });
   };
@@ -406,6 +419,7 @@ export function AssetModal({
     "صندوق درآمد ثابت",
     "طلا و مسکوکات",
     "ارز و تتر",
+    "کریپتو",
     "کپی ترید",
     "نقد و بانک",
     "ملک و زمین",
@@ -477,6 +491,23 @@ export function AssetModal({
             </div>
           </label>
         </div>
+
+        <label>
+          <span>دارایی واحد پایه (فقط برای کریپتو)</span>
+          <select
+            value={form.baseAssetId}
+            onChange={(e) => setForm({ ...form, baseAssetId: e.target.value })}
+          >
+            <option value="">ندارد؛ دارایی عادی است</option>
+            {baseCandidates.map((asset) => (
+              <option key={asset.id} value={asset.id}>{assetDisplayName(asset)}</option>
+            ))}
+          </select>
+          <small className="muted-inline">
+            برای بیت‌کوین یا BNB، واحد پایه را مثلاً «تتر» انتخاب کنید. قیمت این دارایی در آن واحد وارد می‌شود و دارا آن را به تومان تبدیل می‌کند.
+            {selectedBase ? ` قیمت‌ها به «${assetDisplayName(selectedBase)}» است.` : ""}
+          </small>
+        </label>
 
         {mode === "copy" ? (
           <div className="form-grid">
@@ -643,6 +674,11 @@ export function TransactionModal({
 }) {
   const initialAsset = editing?.assetId ?? defaultAssetId ?? data?.assets?.[0]?.id ?? "";
   const initialCash = assetMode(data.assets.find((asset) => asset.id === initialAsset)) === "cash";
+  // Today's toman rate of a crypto base unit (e.g. tether), from its latest dated price.
+  const baseRateOf = (base: Asset) => String(latestAssetPrice(data.prices, base.id)?.price ?? base.currentPrice);
+  const initialAssetRecord = data.assets.find((asset) => asset.id === initialAsset);
+  const initialCoinBase = !editing && initialAssetRecord?.baseAssetId
+    ? data.assets.find((asset) => asset.id === initialAssetRecord.baseAssetId) : undefined;
   const existingPair = editing?.linkedTransactionId
     ? data.transactions.find((item) => item.id === editing.linkedTransactionId)
     : undefined;
@@ -660,12 +696,16 @@ export function TransactionModal({
     assetId: initialAsset,
     quantity: String((initialCash ? editing?.totalPrice : editing?.quantity) ?? ""),
     unitPrice: String(editing?.unitPrice ?? ""),
+    // Crypto coins: price per coin in its base unit, and the base unit's toman rate on the trade day.
+    basePrice: String(editing?.baseUnitPrice ?? ""),
+    baseRate: editing?.baseUnitPrice ? String(editing.unitPrice / editing.baseUnitPrice)
+      : initialCoinBase ? baseRateOf(initialCoinBase) : "",
     date: editing?.date ?? todayIso(),
     notes: editing?.notes ?? "",
     // Never infer outside capital for a new purchase: it might be funded internally.
     // An old account reference is evidence to review, not the owner's confirmation
     // that the cash leg is an internal trade.
-    kind: editing?.kind ?? "",
+    kind: editing?.kind ?? (initialCoinBase ? "trade" : ""),
     stockDividendId: editing?.stockDividendId ?? "",
     purchaseCapitalType: editing?.purchaseCapitalType ?? (editing ? "" : "new_capital"),
     destinationAssetId: editing?.destinationAssetId ?? (editing?.type === "sell" ? manualTransferAccount : ""),
@@ -675,6 +715,13 @@ export function TransactionModal({
   const [files, setFiles] = useState<File[]>([]);
   const selectedAsset = (data?.assets || []).find((asset) => asset.id === form.assetId);
   const mode = selectedAsset ? assetMode(selectedAsset) : "standard";
+  const isCrypto = Boolean(selectedAsset?.baseAssetId);
+  const cryptoBase = selectedAsset?.baseAssetId
+    ? data.assets.find((asset) => asset.id === selectedAsset.baseAssetId) : undefined;
+  const cryptoBaseName = cryptoBase ? assetDisplayName(cryptoBase) : "واحد پایه";
+  // A coin trade that moves money is always settled from (or into) its base account.
+  const usesBaseAccount = isCrypto && (form.kind === "trade" || form.kind === "transfer");
+  const cryptoUnitPrice = num(form.basePrice) * num(form.baseRate);
   const liquidAccounts = (data?.assets || []).filter(
     (asset) => assetMode(asset) === "cash" && asset.id !== form.assetId
   );
@@ -684,7 +731,7 @@ export function TransactionModal({
   const total =
     mode === "cash" ? num(form.quantity)
     : mode === "stock" || mode === "fixed" ? num(form.unitPrice)
-    : num(form.quantity) * num(form.unitPrice);
+    : num(form.quantity) * (isCrypto ? cryptoUnitPrice : num(form.unitPrice));
 
   // Explain the selected choice in everyday language without changing its
   // stored `kind`: old transactions must never be classified by the UI itself.
@@ -713,14 +760,16 @@ export function TransactionModal({
   async function submit(e: FormEvent) {
     e.preventDefault();
     const quantity = mode === "stock" || mode === "fixed" ? 1 : num(form.quantity);
-    const unitPrice = mode === "cash" ? 1 : num(form.unitPrice);
+    const unitPrice = mode === "cash" ? 1 : isCrypto ? cryptoUnitPrice : num(form.unitPrice);
     // Do not erase an old account reference just because an unclassified row's
     // notes were saved without confirming what the cash movement represented.
-    if (quantity <= 0 || unitPrice <= 0 || !form.assetId || !form.date ||
+    if (quantity <= 0 || unitPrice <= 0 || (isCrypto && (!cryptoBase || num(form.basePrice) <= 0)) ||
+        !form.assetId || !form.date ||
         ((!editing || editing.linkedTransactionId || editing.sourceAssetId || editing.destinationAssetId) && !form.kind)) return;
-    const cashAccount = (form.type === "buy" ? form.sourceAssetId : form.destinationAssetId);
+    const cashAccount = usesBaseAccount ? cryptoBase?.id
+      : (form.type === "buy" ? form.sourceAssetId : form.destinationAssetId);
     if ((form.kind === "trade" || form.kind === "transfer") &&
-        (cashAccount ? !liquidAccounts.some((account) => account.id === cashAccount) : !canKeepManualPair)) return;
+        (cashAccount ? !(usesBaseAccount || liquidAccounts.some((account) => account.id === cashAccount)) : !canKeepManualPair)) return;
     if (form.kind === "stock_dividend" && (mode !== "cash" || form.type !== "buy" ||
       !data.stockDividends.some((dividend) => dividend.id === form.stockDividendId && dividend.status === "paid"))) return;
 
@@ -755,12 +804,13 @@ export function TransactionModal({
           stockDividendId: form.kind === "stock_dividend" ? form.stockDividendId : undefined,
           purchaseCapitalType: form.type === "buy" && mode !== "cash" && mode !== "stock"
             ? (form.purchaseCapitalType || undefined) as Transaction["purchaseCapitalType"] : undefined,
+          baseUnitPrice: isCrypto ? num(form.basePrice) : undefined,
           sourceAssetId:
             form.type === "buy" && (form.kind === "trade" || form.kind === "transfer")
-              ? form.sourceAssetId || undefined : undefined,
+              ? (usesBaseAccount ? cryptoBase?.id : form.sourceAssetId) || undefined : undefined,
           destinationAssetId:
             form.type === "sell" && (form.kind === "trade" || form.kind === "transfer")
-              ? form.destinationAssetId || undefined : undefined,
+              ? (usesBaseAccount ? cryptoBase?.id : form.destinationAssetId) || undefined : undefined,
           linkedTransactionId: editing?.linkedTransactionId,
           attachmentIds: attachments.map((file) => file.id),
           createdAt: editing?.createdAt ?? new Date().toISOString(),
@@ -804,7 +854,17 @@ export function TransactionModal({
             <span>دارایی *</span>
             <select
               value={form.assetId}
-              onChange={(e) => setForm({ ...form, assetId: e.target.value })}
+              onChange={(e) => {
+                const picked = data.assets.find((asset) => asset.id === e.target.value);
+                const pickedBase = picked?.baseAssetId
+                  ? data.assets.find((asset) => asset.id === picked.baseAssetId) : undefined;
+                // A new crypto trade starts as a trade settled from its base account, at today's base rate.
+                setForm({
+                  ...form,
+                  assetId: e.target.value,
+                  ...(!editing && pickedBase ? { kind: "trade", baseRate: baseRateOf(pickedBase) } : {}),
+                });
+              }}
             >
               {data.assets.map((asset) => (
                 <option key={asset.id} value={asset.id}>
@@ -832,7 +892,34 @@ export function TransactionModal({
               />
             </label>
           )}
-          {mode !== "cash" && (
+          {isCrypto && (
+            <>
+              <label>
+                <span>قیمت هر {selectedAsset?.unit || "واحد"} (به {cryptoBaseName}) *</span>
+                <input
+                  required
+                  inputMode="decimal"
+                  value={form.basePrice}
+                  onChange={(e) => setForm({ ...form, basePrice: e.target.value })}
+                  placeholder="0"
+                />
+              </label>
+              <label>
+                <span>نرخ هر {cryptoBaseName} به تومان در همین روز *</span>
+                <input
+                  required
+                  inputMode="numeric"
+                  value={form.baseRate}
+                  onChange={(e) => setForm({ ...form, baseRate: e.target.value })}
+                  placeholder="0"
+                />
+                <small style={{ color: "var(--muted)" }}>
+                  معادل هر {selectedAsset?.unit || "واحد"}: {money(cryptoUnitPrice || 0)}
+                </small>
+              </label>
+            </>
+          )}
+          {mode !== "cash" && !isCrypto && (
             <label>
               <span>
                 {mode === "stock" || mode === "fixed" ? "مبلغ کل (تومان)" : "قیمت واحد (تومان)"} *
@@ -929,7 +1016,14 @@ export function TransactionModal({
           </label>
         )}
 
-        {(form.kind === "trade" || form.kind === "transfer") && liquidAccounts.length > 0 && (
+        {usesBaseAccount && cryptoBase && (
+          <p className="muted-inline" style={{ lineHeight: 1.8 }}>
+            {form.type === "buy"
+              ? `پرداخت از حساب «${cryptoBaseName}» انجام می‌شود؛ همان مقدار ${cryptoBaseName} کم می‌شود.`
+              : `وجه به حساب «${cryptoBaseName}» واریز می‌شود؛ همان مقدار ${cryptoBaseName} اضافه می‌شود.`}
+          </p>
+        )}
+        {(form.kind === "trade" || form.kind === "transfer") && !isCrypto && liquidAccounts.length > 0 && (
           <label>
             <span>{form.type === "buy" ? "پول از کدام حسابِ ثبت‌شده پرداخت شد؟" : "پول به کدام حسابِ ثبت‌شده واریز شد؟"} *</span>
             <select
@@ -944,7 +1038,7 @@ export function TransactionModal({
             </select>
           </label>
         )}
-        {(form.kind === "trade" || form.kind === "transfer") && liquidAccounts.length === 0 && !canKeepManualPair && (
+        {(form.kind === "trade" || form.kind === "transfer") && !isCrypto && liquidAccounts.length === 0 && !canKeepManualPair && (
           <p className="negative-text">ابتدا یک حساب نقدی در بخش دارایی‌ها تعریف کنید، سپس معامله را به آن متصل کنید.</p>
         )}
         {brokenLink ? (

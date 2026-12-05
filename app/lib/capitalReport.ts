@@ -98,10 +98,15 @@ export function analyzeCapital(
     other.id !== tx.id && other.assetId !== tx.assetId && other.type !== tx.type &&
     other.date === tx.date && sameAmount(safeNumber(other.totalPrice), safeNumber(tx.totalPrice));
 
+  // A crypto coin's base account (e.g. tether) is a real holding, but its movement
+  // into a coin trade is an internal transfer, so it is an accepted counterpart.
+  const baseUnitAccountIds = new Set((data.assets || []).map((asset) => asset.baseAssetId).filter(Boolean));
+  const isCounterpartAccount = (assetId: string) =>
+    isCashAccount(assets.get(assetId)) || baseUnitAccountIds.has(assetId);
   const cashCounterparts = (tx: Transaction, expectedAssetId?: string) =>
     validDatedTransactions.filter((other) =>
       matches(tx, other) && other.kind === "transfer" &&
-      isCashAccount(assets.get(other.assetId)) && !isGeneratedStockTransfer(other) &&
+      isCounterpartAccount(other.assetId) && !isGeneratedStockTransfer(other) &&
       (!other.linkedTransactionId || other.linkedTransactionId === tx.id) &&
       (!tx.linkedTransactionId || tx.linkedTransactionId === other.id) &&
       (!expectedAssetId || other.assetId === expectedAssetId)
