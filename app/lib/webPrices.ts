@@ -1,7 +1,6 @@
 // Automatic prices from public pages. Both sources publish rials; the app stores tomans.
 //  - shakhesban.com (Bourse of Commodities deposit certificates): "آخرین معامله" (last trade).
-//  - tgju.org (18k gold per gram): "نرخ فعلی" (current rate), in rials.
-//  - console.arzdigital.com (USDT): the "تتر (USDT)" row of the public price table, already in tomans.
+//  - console.arzdigital.com (18k gold per gram, USDT): rows of the public price table, already in tomans.
 
 export type WebPriceKey = "copper" | "rebar" | "bitumen" | "zinc" | "gold18" | "tether";
 
@@ -18,7 +17,7 @@ export const WEB_PRICE_SOURCES: Record<WebPriceKey, WebPriceSource> = {
   rebar: { label: "میلگرد (گواهی سپرده)", url: "https://www.shakhesban.com/ime/gavahi", unit: "rial", symbol: "SteelRebar" },
   bitumen: { label: "قیر (گواهی سپرده)", url: "https://www.shakhesban.com/ime/gavahi", unit: "rial", symbol: "Bitumen" },
   zinc: { label: "شمش روی (گواهی سپرده)", url: "https://www.shakhesban.com/ime/gavahi", unit: "rial", symbol: "ZincIngot" },
-  gold18: { label: "طلای ۱۸ عیار (هر گرم)", url: "https://www.tgju.org/profile/geram18", unit: "rial" },
+  gold18: { label: "طلای ۱۸ عیار (هر گرم)", url: "https://console.arzdigital.com/", unit: "toman", row: "طلای ۱۸ عیار" },
   tether: { label: "تتر (تومان)", url: "https://console.arzdigital.com/", unit: "toman", row: "تتر" },
 };
 
@@ -58,7 +57,7 @@ export function parseArzTomanRow(html: string, rowLabel: string): number | undef
   const rows = html.match(/<tr[\s\S]*?<\/tr>/gi) ?? [];
   for (const row of rows) {
     const cells = (row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) ?? []).map(stripTags);
-    if (!cells[0]?.startsWith(rowLabel)) continue;
+    if (!cells[0]?.startsWith(toEnglishDigits(rowLabel))) continue;
     // Column order: name, toman price, dollar price, 24h change, updated.
     for (const cell of cells.slice(1)) {
       const value = parseRial(cell);
@@ -66,12 +65,6 @@ export function parseArzTomanRow(html: string, rowLabel: string): number | undef
     }
   }
   return undefined;
-}
-
-/** Current rial rate of the 18k gold profile on tgju. */
-export function parseTgjuCurrentRate(html: string): number | undefined {
-  const match = toEnglishDigits(html).match(/نرخ فعلی\s*<\/t[dh]>\s*<t[dh][^>]*>\s*([\d,]+)\s*<\/t[dh]>/);
-  return match ? parseRial(match[1]) : undefined;
 }
 
 /** Rials to tomans (10 rials = 1 toman). */

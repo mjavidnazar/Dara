@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import {
   parseArzTomanRow,
   parseShakhesbanLastTrade,
-  parseTgjuCurrentRate,
   rialToToman,
   WEB_PRICE_SOURCES,
   type WebPriceKey,
@@ -55,9 +54,7 @@ export async function GET() {
       const html = await pages.get(source.url)!;
       const value = source.symbol
         ? parseShakhesbanLastTrade(html, source.symbol)
-        : source.row
-          ? parseArzTomanRow(html, source.row)
-          : parseTgjuCurrentRate(html);
+        : parseArzTomanRow(html, source.row ?? "");
       if (!value) throw new Error("قیمت در صفحه پیدا نشد");
       const toman = source.unit === "toman" ? value : rialToToman(value);
       prices[key] = { toman, label: source.label };

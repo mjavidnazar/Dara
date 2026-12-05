@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   parseArzTomanRow,
   parseShakhesbanLastTrade,
-  parseTgjuCurrentRate,
   rialToToman,
   webPriceKeyFor,
 } from "./webPrices";
@@ -31,16 +30,6 @@ test("Persian digits and thousand separators are accepted", () => {
 
 test("a symbol that is not on the page gives no price", () => {
   assert.equal(parseShakhesbanLastTrade(shakhesbanHtml, "ZincIngot"), undefined);
-});
-
-const tgjuHtml = `
-<h2>طلای 18 عیار / 750 در یک نگاه</h2>
-<table><tr><td>نرخ فعلی</td><td>265,255,000</td></tr>
-<tr><td>بالاترین قیمت روز</td><td>268,355,000</td></tr></table>`;
-
-test("tgju's current rate is the 18k gold rate in rials", () => {
-  assert.equal(parseTgjuCurrentRate(tgjuHtml), 265255000);
-  assert.equal(parseTgjuCurrentRate("<p>no table here</p>"), undefined);
 });
 
 test("rials are converted to tomans (10 rials = 1 toman)", () => {
@@ -71,6 +60,7 @@ const arzHtml = `
 
 test("the tether toman price is read from its row and is already in tomans", () => {
   assert.equal(parseArzTomanRow(arzHtml, "تتر"), 302325);
+  assert.equal(parseArzTomanRow(arzHtml, "طلای ۱۸ عیار"), 26389000);
   assert.equal(parseArzTomanRow(arzHtml, "بیت‌کوین"), undefined);
 });
 
