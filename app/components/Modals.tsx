@@ -458,9 +458,6 @@ export function AssetModal({
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
             placeholder={`در نمایش به‌جای «${form.name.trim() || "نام دارایی"}» این متن دیده می‌شود`}
           />
-          <small className="muted-inline">
-            فقط برای نمایش است؛ نام دارایی برای شناسایی ورود اکسل و قواعد سیستم بدون تغییر می‌ماند.
-          </small>
         </label>
 
         <div className="form-grid">
@@ -508,11 +505,11 @@ export function AssetModal({
                 <option key={asset.id} value={asset.id}>{assetDisplayName(asset)}</option>
               ))}
             </select>
-            <small className="muted-inline">
-              {selectedBase
-                ? `قیمت این دارایی به «${assetDisplayName(selectedBase)}» وارد می‌شود و دارا آن را با قیمت روز «${assetDisplayName(selectedBase)}» به تومان تبدیل می‌کند. فقط واحدهای پول (تتر، BNB و…) در این فهرست هستند.`
-                : "برای دارایی‌های معمولی تومان بماند. برای کریپتو (مثل بیت‌کوین) واحد پول مثل تتر یا BNB را انتخاب کنید؛ واحدهای پول از همین فهرست می‌آیند."}
-            </small>
+            {selectedBase && (
+              <small className="muted-inline">
+                {`قیمت این دارایی به «${assetDisplayName(selectedBase)}» وارد می‌شود و دارا آن را با قیمت روز «${assetDisplayName(selectedBase)}» به تومان تبدیل می‌کند. فقط واحدهای پول (تتر، BNB و…) در این فهرست هستند.`}
+              </small>
+            )}
           </label>
         )}
         {mode === "standard" && !form.baseAssetId && (
