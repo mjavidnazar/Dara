@@ -1,6 +1,6 @@
 {
   "name": "dara-offline-portfolio",
-  "version": "1.0.16",
+  "version": "1.0.14",
   "private": true,
   "engines": {
     "node": ">=22.13.0"

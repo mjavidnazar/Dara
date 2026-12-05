@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpLeft,
@@ -31,7 +31,6 @@ import {
   isCurrencyUnitAsset,
 } from "../lib/portfolio";
 import { linkedTransactions } from "../lib/transactionLinks";
-import { webPriceKeyFor } from "../lib/webPrices";
 import { describeTransactionNote } from "../lib/transactionDescriptions";
 import { compareRowsWithinDay, ledgerRowKey } from "../lib/transactionDayOrder";
 import type {
@@ -1119,66 +1118,8 @@ export function PriceModalBulk({
     return record ? { id: record.id, price: String(record.price), date: record.date } : null;
   });
   const [showAllHistory, setShowAllHistory] = useState(false);
-  const [webBusy, setWebBusy] = useState(false);
-  const [webMessage, setWebMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  // Reads the public pages on the server and fills today's price boxes. Nothing is saved until the user saves.
-  // Pure request: reads the server once and returns today's tomans for every asset that follows a source.
-  const requestWebPrices = async () => {
-    const res = await fetch("/api/web-prices", { cache: "no-store" });
-    if (!res.ok) throw new Error(`خطای سرور (${res.status})`);
-    const data = (await res.json()) as {
-      fetchedAt: string;
-      prices: Record<string, { toman: number } | undefined>;
-      errors: Record<string, string | undefined>;
-    };
-    const followers = priceableAssets.filter((asset) => webPriceKeyFor(asset));
-    const filled = followers.flatMap((asset) => {
-      const toman = data.prices[webPriceKeyFor(asset)!]?.toman;
-      return toman && toman > 0 ? [{ assetId: asset.id, price: toman }] : [];
-    });
-    if (!filled.length) {
-      const reasons = [...new Set(Object.values(data.errors).filter(Boolean))].join("، ");
-      throw new Error(`هیچ قیمتی خوانده نشد${reasons ? `: ${reasons}` : "."}`);
-    }
-    const failed = [...new Set(followers
-      .filter((asset) => !filled.some((u) => u.assetId === asset.id))
-      .map((asset) => assetDisplayName(asset)))];
-    return { filled, failed, fetchedAt: data.fetchedAt };
-  };
-
-  const applyWebResult = (result: Awaited<ReturnType<typeof requestWebPrices>>) => {
-    setPrices((prev) => ({
-      ...prev,
-      ...Object.fromEntries(result.filled.map((item) => [item.assetId, String(item.price)])),
-    }));
-    const time = new Date(result.fetchedAt).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
-    setWebMessage({
-      kind: "ok",
-      text: `${result.filled.length} قیمت از وب خوانده شد (ساعت ${time}). بررسی و ذخیره کنید.${result.failed.length ? ` ناموفق: ${result.failed.join("، ")}.` : ""}`,
-    });
-  };
-
-  const applyWebError = (error: unknown) => {
-    setWebMessage({
-      kind: "error",
-      text: `خواندن قیمت از وب انجام نشد: ${error instanceof Error ? error.message : "خطای ناشناخته"}`,
-    });
-  };
-
-  const readWebPrices = () => {
-    setWebBusy(true);
-    setWebMessage(null);
-    requestWebPrices().then(applyWebResult, applyWebError).finally(() => setWebBusy(false));
-  };
-
-  // Opening the price editor reads the web prices into the boxes (not when editing an old record).
-  useEffect(() => {
-    if (focusHistoryId) return;
-    requestWebPrices().then(applyWebResult, applyWebError).finally(() => setWebBusy(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+  // Within a date, the last entry in the saved array is the effective quote.
   const sortedHistory = [...history].reverse().sort((a, b) =>
     Number(Boolean(focusHistoryId && b.id === focusHistoryId)) - Number(Boolean(focusHistoryId && a.id === focusHistoryId)) ||
     (b.date || "").localeCompare(a.date || ""));
@@ -1227,14 +1168,6 @@ export function PriceModalBulk({
               />
             </label>
           ))}
-        </div>
-        <div className="web-price-row">
-          <button type="button" className="button secondary" disabled={webBusy} onClick={readWebPrices}>
-            {webBusy ? "در حال خواندن…" : "خواندن قیمت از وب"}
-          </button>
-          {webMessage && (
-            <small className={webMessage.kind === "ok" ? "positive-text" : "negative-text"}>{webMessage.text}</small>
-          )}
         </div>
         <div className="modal-actions">
           <button type="button" className="button secondary" onClick={onClose}>
