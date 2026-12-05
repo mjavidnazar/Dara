@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpLeft,
@@ -1122,45 +1122,63 @@ export function PriceModalBulk({
   const [webBusy, setWebBusy] = useState(false);
   const [webMessage, setWebMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  // Reads the public pages on the server and records today's price for every asset that follows one.
-  const fetchWebPrices = async () => {
-    setWebBusy(true);
-    setWebMessage(null);
-    try {
-      const res = await fetch("/api/web-prices", { cache: "no-store" });
-      if (!res.ok) throw new Error(`خطای سرور (${res.status})`);
-      const data = (await res.json()) as {
-        prices: Record<string, { toman: number } | undefined>;
-        errors: Record<string, string | undefined>;
-      };
-      const followers = priceableAssets.filter((asset) => webPriceKeyFor(asset));
-      const updates = followers.flatMap((asset) => {
-        const toman = data.prices[webPriceKeyFor(asset)!]?.toman;
-        return toman && toman > 0 ? [{ assetId: asset.id, price: toman }] : [];
-      });
-      const failed = [...new Set(followers
-        .filter((asset) => !updates.some((u) => u.assetId === asset.id))
-        .map((asset) => assetDisplayName(asset)))];
-      if (!updates.length) {
-        const reasons = [...new Set(Object.values(data.errors).filter(Boolean))].join("، ");
-        throw new Error(`هیچ قیمتی دریافت نشد${reasons ? `: ${reasons}` : "."}`);
-      }
-      onSave(updates, todayIso());
-      setWebMessage({
-        kind: "ok",
-        text: `${updates.length} قیمت از وب برای امروز ثبت شد.${failed.length ? ` ناموفق: ${failed.join("، ")}.` : ""}`,
-      });
-    } catch (error) {
-      setWebMessage({
-        kind: "error",
-        text: `دریافت قیمت از وب انجام نشد: ${error instanceof Error ? error.message : "خطای ناشناخته"}`,
-      });
-    } finally {
-      setWebBusy(false);
+  // Reads the public pages on the server and fills today's price boxes. Nothing is saved until the user saves.
+  // Pure request: reads the server once and returns today's tomans for every asset that follows a source.
+  const requestWebPrices = async () => {
+    const res = await fetch("/api/web-prices", { cache: "no-store" });
+    if (!res.ok) throw new Error(`خطای سرور (${res.status})`);
+    const data = (await res.json()) as {
+      fetchedAt: string;
+      prices: Record<string, { toman: number } | undefined>;
+      errors: Record<string, string | undefined>;
+    };
+    const followers = priceableAssets.filter((asset) => webPriceKeyFor(asset));
+    const filled = followers.flatMap((asset) => {
+      const toman = data.prices[webPriceKeyFor(asset)!]?.toman;
+      return toman && toman > 0 ? [{ assetId: asset.id, price: toman }] : [];
+    });
+    if (!filled.length) {
+      const reasons = [...new Set(Object.values(data.errors).filter(Boolean))].join("، ");
+      throw new Error(`هیچ قیمتی خوانده نشد${reasons ? `: ${reasons}` : "."}`);
     }
+    const failed = [...new Set(followers
+      .filter((asset) => !filled.some((u) => u.assetId === asset.id))
+      .map((asset) => assetDisplayName(asset)))];
+    return { filled, failed, fetchedAt: data.fetchedAt };
   };
 
-  // Within a date, the last entry in the saved array is the effective quote.
+  const applyWebResult = (result: Awaited<ReturnType<typeof requestWebPrices>>) => {
+    setPrices((prev) => ({
+      ...prev,
+      ...Object.fromEntries(result.filled.map((item) => [item.assetId, String(item.price)])),
+    }));
+    const time = new Date(result.fetchedAt).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
+    setWebMessage({
+      kind: "ok",
+      text: `${result.filled.length} قیمت از وب خوانده شد (ساعت ${time}). بررسی و ذخیره کنید.${result.failed.length ? ` ناموفق: ${result.failed.join("، ")}.` : ""}`,
+    });
+  };
+
+  const applyWebError = (error: unknown) => {
+    setWebMessage({
+      kind: "error",
+      text: `خواندن قیمت از وب انجام نشد: ${error instanceof Error ? error.message : "خطای ناشناخته"}`,
+    });
+  };
+
+  const readWebPrices = () => {
+    setWebBusy(true);
+    setWebMessage(null);
+    requestWebPrices().then(applyWebResult, applyWebError).finally(() => setWebBusy(false));
+  };
+
+  // Opening the price editor reads the web prices into the boxes (not when editing an old record).
+  useEffect(() => {
+    if (focusHistoryId) return;
+    requestWebPrices().then(applyWebResult, applyWebError).finally(() => setWebBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const sortedHistory = [...history].reverse().sort((a, b) =>
     Number(Boolean(focusHistoryId && b.id === focusHistoryId)) - Number(Boolean(focusHistoryId && a.id === focusHistoryId)) ||
     (b.date || "").localeCompare(a.date || ""));
@@ -1211,8 +1229,8 @@ export function PriceModalBulk({
           ))}
         </div>
         <div className="web-price-row">
-          <button type="button" className="button secondary" disabled={webBusy} onClick={fetchWebPrices}>
-            {webBusy ? "در حال دریافت…" : "دریافت خودکار قیمت امروز"}
+          <button type="button" className="button secondary" disabled={webBusy} onClick={readWebPrices}>
+            {webBusy ? "در حال خواندن…" : "خواندن قیمت از وب"}
           </button>
           {webMessage && (
             <small className={webMessage.kind === "ok" ? "positive-text" : "negative-text"}>{webMessage.text}</small>
