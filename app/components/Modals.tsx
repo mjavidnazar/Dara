@@ -26,7 +26,7 @@ import {
   transactionLabel,
   uid,
   validIsoDate,
-  latestAssetPrice,
+  baseUnitAverageTomanRate,
   formatUnitPrice,
   isCurrencyUnitAsset,
 } from "../lib/portfolio";
@@ -679,15 +679,15 @@ export function TransactionModal({
   const cryptoBaseName = cryptoBase ? assetDisplayName(cryptoBase) : "واحد پایه";
   // A coin trade that moves money is always settled from (or into) its base account.
   const usesBaseAccount = isCrypto && (form.kind === "trade" || form.kind === "transfer");
-  // Toman rate of the base unit (e.g. tether) on the trade day, from its dated price (the latest one on or before that day).
-  // An existing trade keeps the rate it was saved with while its date is unchanged.
+  // Toman value of one base unit (e.g. tether) used by this trade: the average cost of the balance held on the trade date.
+  // The day's market price is not used. An existing trade keeps the rate it was saved with while its date is unchanged.
   const storedCryptoRate = editing?.baseUnitPrice && editing.baseUnitPrice > 0
     ? editing.unitPrice / editing.baseUnitPrice : undefined;
   const reusesStoredRate = Boolean(editing && storedCryptoRate !== undefined && form.date === editing.date);
-  const datedBasePrice = isCrypto && cryptoBase ? latestAssetPrice(data.prices, cryptoBase.id, form.date) : undefined;
+  const balanceAverageRate = isCrypto && cryptoBase
+    ? baseUnitAverageTomanRate(data.assets, data.transactions, data.prices, cryptoBase.id, form.date) : 0;
   const cryptoRate = !isCrypto || !cryptoBase ? undefined
-    : reusesStoredRate ? storedCryptoRate : datedBasePrice?.price;
-  const cryptoRateDate = reusesStoredRate ? editing?.date : datedBasePrice?.date;
+    : reusesStoredRate ? storedCryptoRate : balanceAverageRate || undefined;
   const cryptoUnitPrice = num(form.basePrice) * (cryptoRate ?? 0);
   const liquidAccounts = (data?.assets || []).filter(
     (asset) => assetMode(asset) === "cash" && asset.id !== form.assetId
@@ -873,13 +873,13 @@ export function TransactionModal({
               </label>
               <div className="crypto-rate-note" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <small style={{ color: "var(--muted)" }}>
-                  نرخ هر {cryptoBaseName} به تومان در این روز:{" "}
+                  میانگین خرید {cryptoBaseName} که استفاده می‌شود:{" "}
                   <b>{cryptoRate ? money(cryptoRate) : "—"}</b>
-                  {cryptoRate && cryptoRateDate ? ` (قیمت ثبت‌شده در ${toPersianDate(cryptoRateDate)})` : ""}
+                  {cryptoRate && !reusesStoredRate ? " (از موجودی تا تاریخ این معامله)" : ""}
                 </small>
                 {!cryptoRate && (
                   <small className="negative-text">
-                    برای این تاریخ قیمت {cryptoBaseName} ثبت نشده است. ابتدا از «به‌روزرسانی قیمت‌ها» قیمت آن را وارد کنید.
+                    تا تاریخ این معامله موجودی {cryptoBaseName} ندارید. ابتدا خرید {cryptoBaseName} را با تاریخ قبل یا همان روز ثبت کنید.
                   </small>
                 )}
                 <small style={{ color: "var(--muted)" }}>

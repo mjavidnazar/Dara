@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeCapital } from "./capitalReport";
 import { upsertTransaction } from "./transactionLinks";
-import { exactQuantityText, formatUnitPrice, isCurrencyUnitAsset, marketValueText, metricsAt, money } from "./portfolio";
+import { baseUnitAverageTomanRate, exactQuantityText, formatUnitPrice, isCurrencyUnitAsset, marketValueText, metricsAt, money } from "./portfolio";
 import type { Asset, PortfolioData, Transaction } from "./types";
 
 const base = { color: "#000", createdAt: "2026-01-01" };
@@ -158,4 +158,16 @@ test("a toman-priced asset keeps the toman-only value", () => {
   const goldMetric = metricsAt([gold], [buy], [], "2026-02-01")[0];
   assert.equal(goldMetric.currencyValue, undefined);
   assert.equal(marketValueText(goldMetric), money(52_000_000));
+});
+
+test("a coin bought from tether is valued at the average cost of the tether balance, not the day's price", () => {
+  const extraTether: Transaction = {
+    id: "tx-usd-2", assetId: tether.id, type: "buy", quantity: 1000, unitPrice: 120_000, totalPrice: 120_000_000,
+    date: "2026-01-12", attachmentIds: [], createdAt: "2026-01-12T10:00:00Z",
+  };
+  // 1000 USDT at 100,000 and 1000 USDT at 120,000 give an average of 110,000 toman per USDT.
+  const rate = baseUnitAverageTomanRate([tether, btc], [...buildScenario().transactions, extraTether], [], tether.id, "2026-01-15");
+  assert.equal(rate, 110_000);
+  // Before any tether was held, there is no average to use.
+  assert.equal(baseUnitAverageTomanRate([tether, btc], buildScenario().transactions, [], tether.id, "2026-01-01"), 0);
 });

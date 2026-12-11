@@ -362,6 +362,22 @@ function baseTomanRate(
   return safeNumber(lastTrade?.unitPrice);
 }
 
+/**
+ * Average toman cost of one unit of a crypto base asset (e.g. tether) held on `asOf`, by the average-cost method.
+ * This is the rate a coin bought from that balance is valued at. 0 when nothing is held.
+ */
+export function baseUnitAverageTomanRate(
+  assets: Asset[],
+  transactions: Transaction[],
+  prices: PriceHistory[],
+  baseAssetId: string,
+  asOf: string,
+): number {
+  const metric = metricsAt(assets, transactions, prices, asOf, undefined, false)
+    .find((item) => item.asset.id === baseAssetId);
+  return metric && metric.quantity > 0 ? safeNumber(metric.averageCost) : 0;
+}
+
 export function metricsAt(
   assets: Asset[] = [],
   transactions: Transaction[] = [],
