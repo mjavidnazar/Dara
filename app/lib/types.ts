@@ -72,6 +72,8 @@ export interface Transaction {
   purchaseCapitalType?: PurchaseCapitalType;
   /** Crypto coin trades only: price per coin in the coin's base unit (e.g. USDT), at trade time. */
   baseUnitPrice?: number;
+  /** Crypto coin buys only: fee paid with the purchase. See cryptoFees.ts for how each unit is applied. */
+  fee?: { amount: number; unit: "asset" | "base" | "toman" };
   createdAt: string;
 }
 

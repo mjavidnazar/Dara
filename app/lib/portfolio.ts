@@ -1,4 +1,5 @@
 import { toJalaali, toGregorian } from "jalaali-js";
+import { buyFeeIn } from "./cryptoFees";
 import type {
   Asset,
   AssetMetric,
@@ -414,7 +415,10 @@ export function metricsAt(
       const q = safeNumber(tx.quantity);
       const total = safeNumber(tx.totalPrice);
       if (tx.type === "buy") {
-        quantity += q;
+        // A coin fee is paid in coins: fewer coins are kept, while the full amount paid stays in the cost.
+        const feeInCoins = buyFeeIn(tx, "asset");
+        const feeInBase = buyFeeIn(tx, "base");
+        quantity += q - feeInCoins;
         costBasis += total;
         runningCashFlow += total;
         totalGrossBuys += total;
@@ -422,8 +426,8 @@ export function metricsAt(
         totalBuyQty += q;
         const buyBaseUnit = safeNumber(tx.baseUnitPrice);
         if (buyBaseUnit > 0) {
-          baseCost += q * buyBaseUnit;
-          totalBaseBuys += q * buyBaseUnit;
+          baseCost += q * buyBaseUnit + feeInBase;
+          totalBaseBuys += q * buyBaseUnit + feeInBase;
         } else {
           baseComplete = false;
         }
