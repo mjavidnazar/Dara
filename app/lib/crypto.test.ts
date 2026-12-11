@@ -136,8 +136,8 @@ test("a coin's market value is shown in its base unit and in toman", () => {
   const metrics = metricsAt(assets, data.transactions, [], "2026-02-01");
   const coinMetric = metrics.find((m) => m.asset.id === btc.id)!;
   assert.equal(coinMetric.currencyValue, 600, "0.01 BTC × 60,000 USDT");
-  assert.equal(coinMetric.currencyUnit, tether.name, "named after the base unit");
-  assert.match(marketValueText(coinMetric), /^۶۰۰ تتر \(.+ تومان\)$/);
+  assert.equal(coinMetric.currencyUnit, "$", "tether is shown as $");
+  assert.match(marketValueText(coinMetric), /^۶۰۰ \$ \(.+ تومان\)$/);
 });
 
 test("a tether holding's market value is also shown in tether", () => {
@@ -145,8 +145,8 @@ test("a tether holding's market value is also shown in tether", () => {
   const assets = [{ ...tether, currentPrice: 120_000 }, btc];
   const usdMetric = metricsAt(assets, data.transactions, [], "2026-02-01").find((m) => m.asset.id === tether.id)!;
   assert.equal(usdMetric.currencyValue, 500, "500 USDT held");
-  assert.equal(usdMetric.currencyUnit, tether.name);
-  assert.match(marketValueText(usdMetric), /^۵۰۰ تتر \(.+ تومان\)$/);
+  assert.equal(usdMetric.currencyUnit, "$");
+  assert.match(marketValueText(usdMetric), /^۵۰۰ \$ \(.+ تومان\)$/);
 });
 
 test("a toman-priced asset keeps the toman-only value", () => {

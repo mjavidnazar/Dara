@@ -84,6 +84,7 @@ import {
   isDateWithinRange,
   exactQuantityText,
   marketValueText,
+  currencySymbol,
 } from "../lib/portfolio";
 import type { PurchaseFundingBreakdown } from "../lib/portfolio";
 
@@ -2231,7 +2232,7 @@ export function AssetsView({
           // Crypto coins read in their base unit (e.g. tether) first; toman goes in brackets.
           const isCoin = Boolean(item.asset.baseAssetId);
           const baseAsset = isCoin ? metrics.find((metric) => metric.asset.id === item.asset.baseAssetId)?.asset : undefined;
-          const baseUnit = baseAsset ? assetDisplayName(baseAsset) : "واحد پایه";
+          const baseUnit = baseAsset ? currencySymbol(baseAsset) : "واحد پایه";
           const roundTwo = (value: number) => Math.round(value * 100) / 100;
           const signedBase = (value: number) =>
             `${value >= 0 ? "+" : "−"}${nf.format(Math.abs(roundTwo(value)))} ${baseUnit}`;
@@ -2357,7 +2358,7 @@ export function AssetsView({
                                 className="muted-inline"
                                 title={`ارزش تتری با نرخ روز کپی‌ترید (${money(rate)} تومان هر تتر)`}
                               >
-                                ({tether > 0 ? `${tetherFormat.format(tether)} تتر` : "—"})
+                                ({tether > 0 ? `${tetherFormat.format(tether)} $` : "—"})
                               </span>
                             </>
                           );
@@ -2392,7 +2393,7 @@ export function AssetsView({
                         className={`copy-usd-profit ${item.usdProfit >= 0 ? "positive-text" : "negative-text"}`}
                         title="سود بر پایهٔ موجودی تتری، بدون اثر تغییر نرخ"
                       >
-                        {item.usdProfit >= 0 ? "+" : "−"} {tetherFormat.format(Math.abs(item.usdProfit))} تتر
+                        {item.usdProfit >= 0 ? "+" : "−"}{tetherFormat.format(Math.abs(item.usdProfit))} $
                       </b>
                     )}
                   </div>

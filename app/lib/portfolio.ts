@@ -138,8 +138,14 @@ export function marketValueText(metric: Pick<AssetMetric, "marketValue" | "curre
 
 export const signedMoney = (value: number) => {
   const num = safeNumber(value);
-  return `${num >= 0 ? "+" : "−"} ${money(Math.abs(num))}`;
+  return `${num >= 0 ? "+" : "−"}${money(Math.abs(num))}`;
 };
+
+/** Short name of a currency for asset cards: tether is shown as "$". */
+export function currencySymbol(asset?: Pick<Asset, "name" | "displayName" | "category">): string {
+  if (asset?.category === "تتر") return "$";
+  return assetDisplayName(asset);
+}
 
 export const percent = (value: number) => {
   const num = safeNumber(value);
@@ -600,9 +606,9 @@ export function metricsAt(
     const baseCurrency = isCoin ? cryptoBaseAsset(asset, assets) : undefined;
     const currencyValue = isCoin ? baseValue
       : mode === "copy" || isCurrencyUnitAsset(asset) ? displayQuantity : undefined;
-    const currencyUnit = isCoin ? (assetDisplayName(baseCurrency) || "واحد پایه")
+    const currencyUnit = isCoin ? (currencySymbol(baseCurrency) || "واحد پایه")
       : mode === "copy" ? (asset.unit?.trim() || "دلار")
-        : isCurrencyUnitAsset(asset) ? (assetDisplayName(asset) || asset.unit || "") : undefined;
+        : isCurrencyUnitAsset(asset) ? (currencySymbol(asset) || asset.unit || "") : undefined;
     return {
       // Show the quote actually used in valuation, even when a legacy backup's
       // asset.currentPrice snapshot is older than its saved price history.
