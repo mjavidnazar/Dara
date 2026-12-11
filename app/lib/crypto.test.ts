@@ -172,18 +172,80 @@ test("a coin bought from tether is valued at the average cost of the tether bala
   assert.equal(baseUnitAverageTomanRate([tether, btc], buildScenario().transactions, [], tether.id, "2026-01-01"), 0);
 });
 
-test("a coin fee reduces the coins kept; the full amount paid stays in the cost", () => {
-  // 0.02903563 BTC bought at 60,000 USDT each, with a 0.1% fee paid in BTC.
-  const buy: Transaction = {
-    id: "tx-fee-coin", assetId: btc.id, type: "buy", quantity: 0.02903563, unitPrice: 60_000 * 100_000,
-    totalPrice: 0.02903563 * 60_000 * 100_000, baseUnitPrice: 60_000, sourceAssetId: tether.id, kind: "trade",
-    fee: { amount: 0.00002903563, unit: "asset" },
-    date: "2026-01-15", attachmentIds: [], createdAt: "2026-01-15T10:00:00Z",
+test("a coin fee on a buy reduces the coins kept and raises the price per kept coin", () => {
+  // 0.02903563 BTC bought at 60,000 USDT each, paying a 0.1% fee in BTC.
+  const gross = 0.02903563;
+  const fee = 0.00002903563;
+  const recorded = gross - fee;
+  const effectiveBase = 60_000 * gross / recorded;
+  const usdBuy: Transaction = {
+    id: "tx-usd-coin-fee", assetId: tether.id, type: "buy", quantity: 5000, unitPrice: 100_000, totalPrice: 500_000_000,
+    date: "2026-01-10", attachmentIds: [], createdAt: "2026-01-10T10:00:00Z",
   };
-  const coinMetric = metricsAt([tether, btc], [buy], [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
-  assert.ok(Math.abs(coinMetric.quantity - 0.02900659437) < 1e-12, "net holding is gross minus the coin fee");
-  // Full cost in USDT divided by the coins kept: 60,000 / 0.999 ≈ 60,060.06 USDT per BTC.
-  assert.ok(Math.abs((coinMetric.baseAverageCost ?? 0) - 60_060.06) < 0.01, "average includes the fee");
+  const buy: Transaction = {
+    id: "tx-fee-coin", assetId: btc.id, type: "buy", quantity: recorded, unitPrice: effectiveBase * 100_000,
+    totalPrice: gross * 60_000 * 100_000, baseUnitPrice: effectiveBase, sourceAssetId: tether.id, kind: "trade",
+    fee: { amount: fee, unit: "asset", grossQuantity: gross, grossBaseUnitPrice: 60_000 },
+    purchaseCapitalType: "new_capital", date: "2026-01-15", attachmentIds: [], createdAt: "2026-01-15T10:00:00Z",
+  };
+  const data = upsertTransaction(emptyData([tether, btc], [usdBuy]), buy, []);
+  const leg = data.transactions.find((tx) => tx.assetId === tether.id && tx.type === "sell" && tx.linkedTransactionId === buy.id)!;
+  assert.ok(Math.abs(leg.quantity - gross * 60_000) < 1e-6, "tether leaves for the whole purchase: 1,742.14 USDT");
+  const coinMetric = metricsAt([tether, btc], data.transactions, [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
+  assert.ok(Math.abs(coinMetric.quantity - recorded) < 1e-12, "the coins kept are gross minus the fee");
+  assert.ok(Math.abs((coinMetric.baseAverageCost ?? 0) - 60_060.06) < 0.01, "price per kept coin: 60,060.06 USDT");
+  assert.ok(Math.abs(coinMetric.averageCost - effectiveBase * 100_000) < 1, "toman price per kept coin matches");
+});
+
+test("a coin fee on a sell is taken from the proceeds that reach the base account", () => {
+  const usdBuy: Transaction = {
+    id: "tx-usd-sell-fee", assetId: tether.id, type: "buy", quantity: 10_000, unitPrice: 100_000, totalPrice: 1_000_000_000,
+    date: "2026-01-10", attachmentIds: [], createdAt: "2026-01-10T10:00:00Z",
+  };
+  const coinBuy: Transaction = {
+    id: "tx-btc-sell-base", assetId: btc.id, type: "buy", quantity: 0.05, unitPrice: 60_000 * 100_000, totalPrice: 0.05 * 60_000 * 100_000,
+    baseUnitPrice: 60_000, sourceAssetId: tether.id, kind: "trade", purchaseCapitalType: "new_capital",
+    date: "2026-01-12", attachmentIds: [], createdAt: "2026-01-12T10:00:00Z",
+  };
+  const base = upsertTransaction(emptyData([tether, btc], [usdBuy]), coinBuy, []);
+  // Sell 0.01 BTC at 60,000 USDT; 0.00001 BTC of it is the fee, so the buyer receives 0.00999 BTC worth.
+  const gross = 0.01;
+  const fee = 0.00001;
+  const effectiveBase = 60_000 * (gross - fee) / gross;
+  const sell: Transaction = {
+    id: "tx-btc-sell", assetId: btc.id, type: "sell", quantity: gross, unitPrice: effectiveBase * 100_000,
+    totalPrice: gross * effectiveBase * 100_000, baseUnitPrice: effectiveBase, destinationAssetId: tether.id, kind: "trade",
+    fee: { amount: fee, unit: "asset", grossQuantity: gross, grossBaseUnitPrice: 60_000 },
+    date: "2026-01-20", attachmentIds: [], createdAt: "2026-01-20T10:00:00Z",
+  };
+  const data = upsertTransaction(base, sell, []);
+  const leg = data.transactions.find((tx) => tx.assetId === tether.id && tx.type === "buy" && tx.linkedTransactionId === sell.id)!;
+  assert.ok(Math.abs(leg.quantity - 599.4) < 1e-6, "599.4 USDT arrives: 0.00999 BTC at 60,000");
+  const coinMetric = metricsAt([tether, btc], data.transactions, [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
+  assert.ok(Math.abs(coinMetric.quantity - 0.04) < 1e-12, "0.01 BTC left the account");
+});
+
+test("a base-unit fee on a sell reduces what arrives in the base account", () => {
+  const usdBuy: Transaction = {
+    id: "tx-usd-sell-base-fee", assetId: tether.id, type: "buy", quantity: 10_000, unitPrice: 100_000, totalPrice: 1_000_000_000,
+    date: "2026-01-10", attachmentIds: [], createdAt: "2026-01-10T10:00:00Z",
+  };
+  const coinBuy: Transaction = {
+    id: "tx-btc-base-sell", assetId: btc.id, type: "buy", quantity: 0.05, unitPrice: 60_000 * 100_000, totalPrice: 0.05 * 60_000 * 100_000,
+    baseUnitPrice: 60_000, sourceAssetId: tether.id, kind: "trade", purchaseCapitalType: "new_capital",
+    date: "2026-01-12", attachmentIds: [], createdAt: "2026-01-12T10:00:00Z",
+  };
+  const base = upsertTransaction(emptyData([tether, btc], [usdBuy]), coinBuy, []);
+  // Sell 0.01 BTC at 60,000 USDT with a 5 USDT fee taken from the proceeds.
+  const sell: Transaction = {
+    id: "tx-btc-base-fee-sell", assetId: btc.id, type: "sell", quantity: 0.01, unitPrice: 60_000 * 100_000,
+    totalPrice: (0.01 * 60_000 - 5) * 100_000, baseUnitPrice: 60_000, destinationAssetId: tether.id, kind: "trade",
+    fee: { amount: 5, unit: "base" },
+    date: "2026-01-20", attachmentIds: [], createdAt: "2026-01-20T10:00:00Z",
+  };
+  const data = upsertTransaction(base, sell, []);
+  const leg = data.transactions.find((tx) => tx.assetId === tether.id && tx.type === "buy" && tx.linkedTransactionId === sell.id)!;
+  assert.equal(leg.quantity, 595, "595 USDT arrives: 600 minus the 5 USDT fee");
 });
 
 test("a base-unit fee is paid from the tether account and included in the coin's cost", () => {

@@ -1,5 +1,5 @@
 import { toJalaali, toGregorian } from "jalaali-js";
-import { buyFeeIn } from "./cryptoFees";
+import { tradeFeeIn } from "./cryptoFees";
 import type {
   Asset,
   AssetMetric,
@@ -415,10 +415,11 @@ export function metricsAt(
       const q = safeNumber(tx.quantity);
       const total = safeNumber(tx.totalPrice);
       if (tx.type === "buy") {
-        // A coin fee is paid in coins: fewer coins are kept, while the full amount paid stays in the cost.
-        const feeInCoins = buyFeeIn(tx, "asset");
-        const feeInBase = buyFeeIn(tx, "base");
-        quantity += q - feeInCoins;
+        // A coin fee is already in the record (fewer coins, higher price). Legacy records without the gross
+        // quantity still carry the coin fee in their quantity, so it is taken off here.
+        const legacyCoinFee = tx.fee?.unit === "asset" && tx.fee.grossQuantity === undefined ? tradeFeeIn(tx, "asset") : 0;
+        const feeInBase = tradeFeeIn(tx, "base");
+        quantity += q - legacyCoinFee;
         costBasis += total;
         runningCashFlow += total;
         totalGrossBuys += total;
@@ -441,7 +442,7 @@ export function metricsAt(
         const avgBase = quantity > 0 ? baseCost / quantity : 0;
         const soldBase = avgBase * q;
         baseCost -= soldBase;
-        if (sellBaseUnit > 0) baseRealized += q * sellBaseUnit - soldBase;
+        if (sellBaseUnit > 0) baseRealized += q * sellBaseUnit - soldBase - tradeFeeIn(tx, "base");
         else baseComplete = false;
         quantity -= q;
         costBasis -= soldCost;

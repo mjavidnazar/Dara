@@ -655,10 +655,10 @@ export function TransactionModal({
   const [form, setForm] = useState({
     type: editing?.type ?? "buy",
     assetId: initialAsset,
-    quantity: String((initialCash ? editing?.totalPrice : editing?.quantity) ?? ""),
+    quantity: String((initialCash ? editing?.totalPrice : (editing?.fee?.grossQuantity ?? editing?.quantity)) ?? ""),
     unitPrice: String(editing?.unitPrice ?? ""),
     // Crypto coins: price per coin in its base unit. The base unit's toman rate comes from its own price.
-    basePrice: String(editing?.baseUnitPrice ?? ""),
+    basePrice: String(editing?.fee?.grossBaseUnitPrice ?? editing?.baseUnitPrice ?? ""),
     feeAmount: String(editing?.fee?.amount ?? ""),
     feeUnit: editing?.fee?.unit ?? "asset",
     date: editing?.date ?? todayIso(),
@@ -691,27 +691,40 @@ export function TransactionModal({
     ? baseUnitAverageTomanRate(data.assets, data.transactions, data.prices, cryptoBase.id, form.date) : 0;
   const cryptoRate = !isCrypto || !cryptoBase ? undefined
     : reusesStoredRate ? storedCryptoRate : balanceAverageRate || undefined;
-  const cryptoUnitPrice = num(form.basePrice) * (cryptoRate ?? 0);
+  // Crypto trade fees (buy or sell). The fee unit is chosen among those the account can pay:
+  // - coin: a buy keeps grossQuantity − fee, so the price per coin is the total paid ÷ coins kept;
+  //   a sell gives away grossQuantity, of which the fee is not paid to the buyer, so the price is (gross − fee) × price ÷ gross.
+  // - base unit (e.g. USDT): added to what leaves the base account on a buy, taken off what arrives on a sell.
+  // - toman: the same, on a toman account.
+  const feeUnitChoice = (form.feeUnit || "asset") as "asset" | "base" | "toman";
+  const feeAmountInput = isCrypto ? Math.max(0, num(form.feeAmount)) : 0;
+  const feeAllowed = feeUnitChoice === "asset" || (feeUnitChoice === "base" && usesBaseAccount)
+    || (feeUnitChoice === "toman" && !usesBaseAccount);
+  const cryptoFee = feeAmountInput > 0 && feeAllowed ? { amount: feeAmountInput, unit: feeUnitChoice } : undefined;
+  const isBuyTrade = form.type === "buy";
+  const grossCoins = num(form.quantity);
+  const grossBasePrice = num(form.basePrice);
+  const coinFeeAmount = cryptoFee?.unit === "asset" ? cryptoFee.amount : 0;
+  // Coins recorded: a buy keeps gross − fee; a sell gives away the entered quantity.
+  const recordedCoins = isCrypto && coinFeeAmount > 0 && isBuyTrade ? grossCoins - coinFeeAmount : grossCoins;
+  const effectiveBasePrice = !isCrypto || coinFeeAmount === 0 || grossCoins <= 0 ? grossBasePrice
+    : isBuyTrade ? grossBasePrice * grossCoins / recordedCoins
+      : grossBasePrice * (grossCoins - coinFeeAmount) / grossCoins;
+  const cryptoUnitPrice = effectiveBasePrice * (cryptoRate ?? 0);
+  const cryptoFeeToman = cryptoFee?.unit === "base" ? cryptoFee.amount * (cryptoRate ?? 0)
+    : cryptoFee?.unit === "toman" ? cryptoFee.amount : 0;
+  const signedFeeToman = isBuyTrade ? cryptoFeeToman : -cryptoFeeToman;
   const liquidAccounts = (data?.assets || []).filter(
     (asset) => assetMode(asset) === "cash" && asset.id !== form.assetId
   );
   const canKeepManualPair = Boolean(editing?.kind === "transfer" && form.kind === "transfer" &&
     editing.linkedTransactionId && existingPair?.kind === "transfer");
 
-  // Buy fee of a crypto trade. A coin fee reduces the coins kept; a base-unit fee (e.g. USDT) is paid from the base account;
-  // a toman fee is paid from a toman account. Each unit is offered only where it can be paid.
-  const feeUnitChoice = (form.feeUnit || "asset") as "asset" | "base" | "toman";
-  const feeAmountInput = isCrypto && form.type === "buy" ? Math.max(0, num(form.feeAmount)) : 0;
-  const feeAllowed = feeUnitChoice === "asset" || (feeUnitChoice === "base" && usesBaseAccount)
-    || (feeUnitChoice === "toman" && !usesBaseAccount);
-  const cryptoFee = feeAmountInput > 0 && feeAllowed ? { amount: feeAmountInput, unit: feeUnitChoice } : undefined;
-  const cryptoFeeToman = cryptoFee?.unit === "base" ? cryptoFee.amount * (cryptoRate ?? 0)
-    : cryptoFee?.unit === "toman" ? cryptoFee.amount : 0;
-
   const total =
     mode === "cash" ? num(form.quantity)
     : mode === "stock" || mode === "fixed" ? num(form.unitPrice)
-    : num(form.quantity) * (isCrypto ? cryptoUnitPrice : num(form.unitPrice)) + cryptoFeeToman;
+    : isCrypto ? recordedCoins * cryptoUnitPrice + signedFeeToman
+    : num(form.quantity) * num(form.unitPrice);
 
   // Explain the selected choice in everyday language without changing its
   // stored `kind`: old transactions must never be classified by the UI itself.
@@ -739,12 +752,12 @@ export function TransactionModal({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const quantity = mode === "stock" || mode === "fixed" ? 1 : num(form.quantity);
+    const quantity = mode === "stock" || mode === "fixed" ? 1 : isCrypto ? recordedCoins : num(form.quantity);
     const unitPrice = mode === "cash" ? 1 : isCrypto ? cryptoUnitPrice : num(form.unitPrice);
     // Do not erase an old account reference just because an unclassified row's
     // notes were saved without confirming what the cash movement represented.
     if (quantity <= 0 || unitPrice <= 0 || (isCrypto && (!cryptoBase || num(form.basePrice) <= 0 || !(cryptoRate && cryptoRate > 0))) ||
-        (feeAmountInput > 0 && !feeAllowed) || (cryptoFee?.unit === "asset" && quantity <= cryptoFee.amount) ||
+        (feeAmountInput > 0 && !feeAllowed) || (coinFeeAmount > 0 && grossCoins <= coinFeeAmount) ||
         !form.assetId || !form.date ||
         ((!editing || editing.linkedTransactionId || editing.sourceAssetId || editing.destinationAssetId) && !form.kind)) return;
     const cashAccount = usesBaseAccount ? cryptoBase?.id
@@ -785,8 +798,8 @@ export function TransactionModal({
           stockDividendId: form.kind === "stock_dividend" ? form.stockDividendId : undefined,
           purchaseCapitalType: form.type === "buy" && mode !== "cash" && mode !== "stock"
             ? (form.purchaseCapitalType || undefined) as Transaction["purchaseCapitalType"] : undefined,
-          baseUnitPrice: isCrypto ? num(form.basePrice) : undefined,
-          fee: cryptoFee,
+          baseUnitPrice: isCrypto ? effectiveBasePrice : undefined,
+          fee: cryptoFee ? { ...cryptoFee, grossQuantity: grossCoins, grossBaseUnitPrice: grossBasePrice } : undefined,
           sourceAssetId:
             form.type === "buy" && (form.kind === "trade" || form.kind === "transfer")
               ? (usesBaseAccount ? cryptoBase?.id : form.sourceAssetId) || undefined : undefined,
@@ -901,10 +914,9 @@ export function TransactionModal({
                   معادل هر {selectedAsset?.unit || "واحد"}: {money(cryptoUnitPrice || 0)}
                 </small>
               </div>
-              {form.type === "buy" && (
-                <>
+              <>
                   <label>
-                    <span>کارمزد این خرید (اختیاری)</span>
+                    <span>کارمزد این معامله (اختیاری)</span>
                     <input
                       inputMode="decimal"
                       value={form.feeAmount}
@@ -915,22 +927,25 @@ export function TransactionModal({
                   <label>
                     <span>کارمزد به چه واحدی پرداخت شد؟</span>
                     <select value={form.feeUnit} onChange={(e) => setForm({ ...form, feeUnit: e.target.value as "asset" | "base" | "toman" })}>
-                      <option value="asset">{selectedAsset?.unit || "واحد دارایی"}</option>
+                      <option value="asset">
+                        {selectedAsset ? (selectedAsset.unit ? `${selectedAsset.unit} (${assetDisplayName(selectedAsset)})` : assetDisplayName(selectedAsset)) : "واحد دارایی"}
+                      </option>
                       {usesBaseAccount && <option value="base">{cryptoBaseName}</option>}
                       {!usesBaseAccount && <option value="toman">تومان</option>}
                     </select>
                     <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
                       {feeAmountInput > 0 && !feeAllowed
                         ? "این واحد کارمزد با حسابی که انتخاب کرده‌اید سازگار نیست."
-                        : cryptoFee?.unit === "asset"
-                          ? `خالص دریافتی: ${exactQuantityText(num(form.quantity) - cryptoFee.amount)} ${selectedAsset?.unit || ""}؛ مبلغ پرداختی بدون تغییر ثبت می‌شود.`
-                          : cryptoFee
-                            ? "کارمزد به مبلغ پرداختی این خرید اضافه می‌شود."
-                            : "اگر کارمزد ندارید، این فیلد را خالی بگذارید."}
+                        : cryptoFee?.unit === "asset" && isBuyTrade
+                          ? `خالص دریافتی: ${exactQuantityText(recordedCoins)} ${selectedAsset?.unit || ""}؛ قیمت خرید واقعی هر ${selectedAsset?.unit || "واحد"}: ${exactQuantityText(Math.round(effectiveBasePrice * 100) / 100)} ${cryptoBaseName}. مبلغ پرداختی بدون تغییر ثبت می‌شود.`
+                          : cryptoFee?.unit === "asset"
+                            ? `از ${exactQuantityText(grossCoins)} ${selectedAsset?.unit || ""}، ${exactQuantityText(coinFeeAmount)} کارمزد است و ${exactQuantityText(grossCoins - coinFeeAmount)} به خریدار می‌رسد؛ مبلغ دریافتی بر همین اساس است.`
+                            : cryptoFee
+                              ? `کارمزد به مبلغ ${isBuyTrade ? "پرداختی" : "دریافتی"} این معامله ${isBuyTrade ? "اضافه" : "کم"} می‌شود.`
+                              : "اگر کارمزد ندارید، این فیلد را خالی بگذارید."}
                     </small>
                   </label>
-                </>
-              )}
+              </>
             </>
           )}
           {mode !== "cash" && !isCrypto && (

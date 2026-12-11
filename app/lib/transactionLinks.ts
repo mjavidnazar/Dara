@@ -1,5 +1,5 @@
 import { hasValidTradeAmounts, isCashAccount, isGeneratedStockTransfer, safeNumber, uid, validIsoDate } from "./portfolio";
-import { buyFeeIn } from "./cryptoFees";
+import { tradeFeeIn } from "./cryptoFees";
 import type { Attachment, PortfolioData, Transaction } from "./types";
 
 /** Legacy trade-created cash rows only had the parent's id in the note. */
@@ -131,9 +131,10 @@ export function upsertTransaction(
     updated = { ...tx, kind: tx.kind === "transfer" ? "transfer" : "trade", linkedTransactionId: pairId };
     // A cash account moves toman (quantity = amount). A crypto base account (e.g. tether)
     // moves its own unit: quantity = coins × base price, and unitPrice = toman per base unit.
-    // A base-unit fee leaves the base account on top of the coins' price.
+    // A base-unit fee is added to what leaves the base account on a buy and taken off what arrives on a sell.
+    const baseFee = tradeFeeIn(tx, "base");
     const pairQuantity = safeNumber(tx.baseUnitPrice) > 0
-      ? tx.quantity * safeNumber(tx.baseUnitPrice) + (tx.type === "buy" ? buyFeeIn(tx, "base") : 0)
+      ? tx.quantity * safeNumber(tx.baseUnitPrice) + (tx.type === "buy" ? baseFee : -baseFee)
       : tx.totalPrice;
     pair = {
       id: pairId,
