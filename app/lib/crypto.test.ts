@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeCapital } from "./capitalReport";
 import { upsertTransaction } from "./transactionLinks";
-import { exactQuantityText, formatUnitPrice, isCurrencyUnitAsset, metricsAt } from "./portfolio";
+import { exactQuantityText, formatUnitPrice, isCurrencyUnitAsset, marketValueText, metricsAt, money } from "./portfolio";
 import type { Asset, PortfolioData, Transaction } from "./types";
 
 const base = { color: "#000", createdAt: "2026-01-01" };
@@ -128,4 +128,34 @@ test("percent growth is reported both in the base unit and in toman", () => {
   const coinMetric = metricsAt(assets, data.transactions, [], "2026-02-01").find((m) => m.asset.id === btc.id)!;
   assert.equal(coinMetric.baseProfitPercent, 20, "tether growth 20%");
   assert.equal(Math.round(coinMetric.profitPercent), 44, "toman growth 44%");
+});
+
+test("a coin's market value is shown in its base unit and in toman", () => {
+  const data = buildScenario();
+  const assets = [{ ...tether, currentPrice: 120_000 }, btc];
+  const metrics = metricsAt(assets, data.transactions, [], "2026-02-01");
+  const coinMetric = metrics.find((m) => m.asset.id === btc.id)!;
+  assert.equal(coinMetric.currencyValue, 600, "0.01 BTC × 60,000 USDT");
+  assert.equal(coinMetric.currencyUnit, tether.name, "named after the base unit");
+  assert.match(marketValueText(coinMetric), /^۶۰۰ تتر \(.+ تومان\)$/);
+});
+
+test("a tether holding's market value is also shown in tether", () => {
+  const data = buildScenario();
+  const assets = [{ ...tether, currentPrice: 120_000 }, btc];
+  const usdMetric = metricsAt(assets, data.transactions, [], "2026-02-01").find((m) => m.asset.id === tether.id)!;
+  assert.equal(usdMetric.currencyValue, 500, "500 USDT held");
+  assert.equal(usdMetric.currencyUnit, tether.name);
+  assert.match(marketValueText(usdMetric), /^۵۰۰ تتر \(.+ تومان\)$/);
+});
+
+test("a toman-priced asset keeps the toman-only value", () => {
+  const gold: Asset = { id: "asset-gold", name: "طلا", category: "طلا", unit: "گرم", currentPrice: 26_000_000, ...base };
+  const buy: Transaction = {
+    id: "tx-gold", assetId: gold.id, type: "buy", quantity: 2, unitPrice: 25_000_000, totalPrice: 50_000_000,
+    date: "2026-01-15", attachmentIds: [], createdAt: "2026-01-15T10:00:00Z",
+  };
+  const goldMetric = metricsAt([gold], [buy], [], "2026-02-01")[0];
+  assert.equal(goldMetric.currencyValue, undefined);
+  assert.equal(marketValueText(goldMetric), money(52_000_000));
 });

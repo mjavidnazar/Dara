@@ -129,6 +129,12 @@ export function buildPurchaseFundingAllocation(
 
 export const money = (value: number) => `${nf.format(Math.round(safeNumber(value)))} تومان`;
 
+/** Market value for display: in its own currency first (when it has one), toman in brackets. */
+export function marketValueText(metric: Pick<AssetMetric, "marketValue" | "currencyValue" | "currencyUnit">): string {
+  if (metric.currencyValue === undefined || !metric.currencyUnit) return money(metric.marketValue);
+  return `${nf.format(Math.round(safeNumber(metric.currencyValue) * 100) / 100)} ${metric.currencyUnit} (${money(metric.marketValue)})`;
+}
+
 export const signedMoney = (value: number) => {
   const num = safeNumber(value);
   return `${num >= 0 ? "+" : "−"} ${money(Math.abs(num))}`;
@@ -569,6 +575,13 @@ export function metricsAt(
       averageCost = displayQuantity > 0 ? Math.max(0, costBasis) / displayQuantity : 0;
     }
 
+    // Non-toman assets also show their value in the currency they are priced in.
+    const baseCurrency = isCoin ? cryptoBaseAsset(asset, assets) : undefined;
+    const currencyValue = isCoin ? baseValue
+      : mode === "copy" || isCurrencyUnitAsset(asset) ? displayQuantity : undefined;
+    const currencyUnit = isCoin ? (assetDisplayName(baseCurrency) || "واحد پایه")
+      : mode === "copy" ? (asset.unit?.trim() || "دلار")
+        : isCurrencyUnitAsset(asset) ? (assetDisplayName(asset) || asset.unit || "") : undefined;
     return {
       // Show the quote actually used in valuation, even when a legacy backup's
       // asset.currentPrice snapshot is older than its saved price history.
@@ -582,6 +595,8 @@ export function metricsAt(
       baseProfit,
       baseProfitPercent,
       baseAverageCost,
+      currencyValue,
+      currencyUnit,
       quantity: displayQuantity,
       averageCost,
       costBasis: Math.max(0, costBasis),

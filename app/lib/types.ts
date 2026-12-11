@@ -183,6 +183,10 @@ export interface AssetMetric {
   baseProfitPercent?: number;
   /** Crypto coin only: average cost per unit in its base unit (also the base-unit break-even price). */
   baseAverageCost?: number;
+  /** Market value in the currency the asset is priced in (base unit of a coin, dollars of a copy balance, the coin itself for tether). */
+  currencyValue?: number;
+  /** Name of that currency, e.g. "تتر" or "دلار". */
+  currencyUnit?: string;
   quantity: number;
   averageCost: number;
   costBasis: number;

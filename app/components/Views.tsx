@@ -83,6 +83,7 @@ import {
   validIsoDate,
   isDateWithinRange,
   exactQuantityText,
+  marketValueText,
 } from "../lib/portfolio";
 import type { PurchaseFundingBreakdown } from "../lib/portfolio";
 
@@ -471,7 +472,7 @@ export function DashboardView({
                 </span>
               </div>
               <div className="asset-mini-val">
-                <b>{money(item.marketValue)}</b>
+                <b>{marketValueText(item)}</b>
                 <small className={item.totalProfit >= 0 ? "positive-text" : "negative-text"}>
                   {signedMoney(item.totalProfit)}
                 </small>
@@ -626,7 +627,7 @@ export function DashboardView({
                     <span className="rank-bar" style={{ width: `${Math.min(100, share)}%` }} />
                   </div>
                   <div className="rank-val">
-                    <b>{money(item.marketValue)}</b>
+                    <b>{marketValueText(item)}</b>
                     <span className={item.returnCapitalBase <= 0 ? "" : item.profitPercent >= 0 ? "positive-text" : "negative-text"}>
                       {item.returnCapitalBase > 0 ? percent(item.profitPercent) : "—"}
                     </span>
@@ -2306,7 +2307,7 @@ export function AssetsView({
               <div className="asset-card-body">
                 <div className="body-val-row">
                   <span>ارزش روز</span>
-                  <strong>{money(item.marketValue)}</strong>
+                  <strong>{marketValueText(item)}</strong>
                 </div>
 
                 <div className="body-meta-grid">
@@ -4443,7 +4444,7 @@ function AssetPerformanceDetailRow({
 
               <div className="kpi-hero-number-box">
                 <span className="kpi-label">ارزش روز دارایی در سبد:</span>
-                <span className="kpi-value">{money(item.marketValue)}</span>
+                <span className="kpi-value">{marketValueText(item)}</span>
               </div>
 
               <div className="kpi-progress-wrap">
@@ -5363,7 +5364,7 @@ export function ReportsView({
                         </div>
                       </td>
                       <td>{share.toFixed(1)}٪</td>
-                      <td>{money(item.marketValue)}</td>
+                      <td>{marketValueText(item)}</td>
                       <td>{money(item.costBasis)}</td>
                       <td>{signedMoney(item.realizedProfit)}</td>
                       <td>{signedMoney(item.unrealizedProfit)}</td>
