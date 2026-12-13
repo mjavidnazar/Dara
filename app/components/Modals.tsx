@@ -2418,7 +2418,18 @@ export function AssetTransactionsModal({
                         </span>
                       </td>
                       <td>{toPersianDate(tx.date)}</td>
-                      {!isCash && <td><b>{nf.format(tx.quantity)}</b> {asset.unit || "واحد"}</td>}
+                      {!isCash && <td>
+                        <b>{nf.format(tx.quantity)}</b> {asset.unit || "واحد"}
+                        {tx.fee && tx.fee.amount > 0 && (
+                          <div style={{ color: "var(--muted)", fontSize: "12px", lineHeight: 1.6 }}>
+                            کارمزد: {tx.fee.percent !== undefined ? `${exactQuantityText(tx.fee.percent)}٪ = ` : ""}
+                            {exactQuantityText(tx.fee.amount)} {tx.fee.unit === "asset" ? (asset.unit || "واحد")
+                              : tx.fee.unit === "base" ? (data.assets.find((a) => a.id === asset.baseAssetId) ? assetDisplayName(data.assets.find((a) => a.id === asset.baseAssetId)) : "واحد پایه")
+                                : "تومان"}
+                            {tx.fee.unit === "asset" && tx.fee.grossQuantity !== undefined ? ` (از ${exactQuantityText(tx.fee.grossQuantity)} ${asset.unit || "واحد"})` : ""}
+                          </div>
+                        )}
+                      </td>}
                       {!isCash && <td>{money(tx.unitPrice)}</td>}
                       <td><b>{money(tx.totalPrice)}</b></td>
                       {isCash && <td className={(cashDayEnd.get(tx.date) ?? 0) < -0.01 ? "negative-text" : ""}>

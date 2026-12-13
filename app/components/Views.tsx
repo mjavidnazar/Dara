@@ -100,6 +100,20 @@ import type {
   Transaction,
 } from "../lib/types";
 
+
+/** Fee of a trade as text for the list, e.g. "۱٪ = ۰٫۰۰۰۰۲۹ BTC" or "۵۰۰٬۰۰۰ تومان". Empty when there is no fee. */
+function transactionFeeText(tx: Transaction, asset: Asset | undefined, assets: Asset[]): string | undefined {
+  const fee = tx.fee;
+  if (!fee || !(fee.amount > 0)) return undefined;
+  const base = asset?.baseAssetId ? assets.find((a) => a.id === asset.baseAssetId) : undefined;
+  const unitLabel = fee.unit === "asset" ? (asset?.unit || "واحد")
+    : fee.unit === "base" ? (base ? assetDisplayName(base) : "واحد پایه")
+      : "تومان";
+  const percent = fee.percent !== undefined ? `${exactQuantityText(fee.percent)}٪ = ` : "";
+  const gross = fee.unit === "asset" && fee.grossQuantity !== undefined ? ` (از ${exactQuantityText(fee.grossQuantity)} ${asset?.unit || "واحد"})` : "";
+  return `${percent}${exactQuantityText(fee.amount)} ${unitLabel}${gross}`;
+}
+
 export function SortableHeader<T extends string>({
   field,
   currentField,
@@ -2580,6 +2594,7 @@ export function TransactionsView({
     notes: string;
     attachmentIds?: string[];
     rawTx?: Transaction;
+    feeText?: string;
     stockOrder?: StockOrder;
     review?: TransactionReview;
   }
@@ -2650,6 +2665,7 @@ export function TransactionsView({
         notes: [describeTransactionNote(data, tx), fundingDescription].filter(Boolean).join(" · "),
         attachmentIds: tx.attachmentIds,
         rawTx: tx,
+        feeText: transactionFeeText(tx, asset, data.assets),
         stockOrder: linkedOrder,
         review: reviewIndex.transactions.get(tx.id),
       };
@@ -3438,6 +3454,7 @@ export function TransactionsView({
                       <td>{toPersianDate(row.date)}</td>
                       <td>
                         {nf.format(row.quantity)} {row.unit}
+                        {row.feeText && <div style={{ color: "var(--muted)", fontSize: "12px", lineHeight: 1.6 }}>کارمزد: {row.feeText}</div>}
                       </td>
                       <td>{money(row.unitPrice)}</td>
                       <td>
