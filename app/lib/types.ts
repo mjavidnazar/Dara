@@ -77,7 +77,11 @@ export interface Transaction {
     amount: number;
     unit: "asset" | "base" | "toman";
     /** Quantity and base-unit price as typed, before a coin fee changed the recorded quantity and price. */
+    /** Set when the fee was typed as a percent of the quantity. */
+    percent?: number;
     grossQuantity?: number;
+    /** Price per unit as typed, in the trade's price unit (toman, or the base unit for coins). */
+    grossUnitPrice?: number;
     grossBaseUnitPrice?: number;
   };
   createdAt: string;

@@ -16,3 +16,20 @@ export function tradeFeeIn(tx: Pick<Transaction, "fee">, unit: CryptoFeeUnit): n
   const amount = Number(fee.amount);
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
 }
+
+/**
+ * Fee amount in the chosen unit. A percent is taken of the quantity and valued in that unit:
+ * 1% of 100 USDT is 1 USDT; 1% of 2 grams at 25,000,000 toman is 500,000 toman.
+ */
+export function resolveFeeAmount(input: {
+  typed: number;
+  percent: boolean;
+  quantity: number;
+  unitPriceInFeeUnit: number;
+}): number {
+  const typed = Number.isFinite(input.typed) ? Math.max(0, input.typed) : 0;
+  if (!input.percent) return typed;
+  const quantity = Number.isFinite(input.quantity) ? Math.max(0, input.quantity) : 0;
+  const price = Number.isFinite(input.unitPriceInFeeUnit) ? Math.max(0, input.unitPriceInFeeUnit) : 0;
+  return (typed / 100) * quantity * price;
+}

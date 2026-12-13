@@ -31,6 +31,7 @@ import {
   isCurrencyUnitAsset,
   exactQuantityText,
 } from "../lib/portfolio";
+import { resolveFeeAmount } from "../lib/cryptoFees";
 import { linkedTransactions } from "../lib/transactionLinks";
 import { describeTransactionNote } from "../lib/transactionDescriptions";
 import { compareRowsWithinDay, ledgerRowKey } from "../lib/transactionDayOrder";
@@ -656,10 +657,11 @@ export function TransactionModal({
     type: editing?.type ?? "buy",
     assetId: initialAsset,
     quantity: String((initialCash ? editing?.totalPrice : (editing?.fee?.grossQuantity ?? editing?.quantity)) ?? ""),
-    unitPrice: String(editing?.unitPrice ?? ""),
+    unitPrice: String(editing?.fee?.grossUnitPrice ?? editing?.unitPrice ?? ""),
     // Crypto coins: price per coin in its base unit. The base unit's toman rate comes from its own price.
-    basePrice: String(editing?.fee?.grossBaseUnitPrice ?? editing?.baseUnitPrice ?? ""),
-    feeAmount: String(editing?.fee?.amount ?? ""),
+    basePrice: String(editing?.fee?.grossBaseUnitPrice ?? editing?.fee?.grossUnitPrice ?? editing?.baseUnitPrice ?? ""),
+    feeAmount: String(editing?.fee?.percent ?? editing?.fee?.amount ?? ""),
+    feeMode: (editing?.fee?.percent !== undefined ? "percent" : "amount") as "amount" | "percent",
     feeUnit: editing?.fee?.unit ?? "asset",
     date: editing?.date ?? todayIso(),
     notes: editing?.notes ?? "",
@@ -691,29 +693,63 @@ export function TransactionModal({
     ? baseUnitAverageTomanRate(data.assets, data.transactions, data.prices, cryptoBase.id, form.date) : 0;
   const cryptoRate = !isCrypto || !cryptoBase ? undefined
     : reusesStoredRate ? storedCryptoRate : balanceAverageRate || undefined;
-  // Crypto trade fees (buy or sell). The fee unit is chosen among those the account can pay:
-  // - coin: a buy keeps grossQuantity − fee, so the price per coin is the total paid ÷ coins kept;
-  //   a sell gives away grossQuantity, of which the fee is not paid to the buyer, so the price is (gross − fee) × price ÷ gross.
-  // - base unit (e.g. USDT): added to what leaves the base account on a buy, taken off what arrives on a sell.
-  // - toman: the same, on a toman account.
+  // Trade fee (buy or sell), typed as an amount or as a percent of the quantity, in a unit the trade can pay in:
+  // - the asset's own unit (coins, grams, …): a buy keeps quantity − fee, so the price per kept unit is the total paid ÷ kept;
+  //   a sell gives away the entered quantity, and the proceeds are for the quantity minus the fee.
+  // - base unit (e.g. USDT, only when paid from that base account): added to what leaves the account on a buy,
+  //   taken off what arrives on a sell.
+  // - toman: added to the toman paid on a buy, taken off the toman received on a sell.
+  const feeApplies = !["cash", "stock", "fixed", "copy"].includes(mode);
   const feeUnitChoice = (form.feeUnit || "asset") as "asset" | "base" | "toman";
-  const feeAmountInput = isCrypto ? Math.max(0, num(form.feeAmount)) : 0;
+  const feePercent = form.feeMode === "percent";
+  const feeTyped = feeApplies ? Math.max(0, num(form.feeAmount)) : 0;
   const feeAllowed = feeUnitChoice === "asset" || (feeUnitChoice === "base" && usesBaseAccount)
     || (feeUnitChoice === "toman" && !usesBaseAccount);
-  const cryptoFee = feeAmountInput > 0 && feeAllowed ? { amount: feeAmountInput, unit: feeUnitChoice } : undefined;
   const isBuyTrade = form.type === "buy";
   const grossCoins = num(form.quantity);
-  const grossBasePrice = num(form.basePrice);
+  const grossUnitPrice = isCrypto ? num(form.basePrice) : num(form.unitPrice);
+  const grossUnitInToman = isCrypto ? grossUnitPrice * (cryptoRate ?? 0) : grossUnitPrice;
+  // Price of one unit in the fee's unit, used to turn a percent of the quantity into an amount.
+  const grossUnitInFeeUnit = feeUnitChoice === "asset" ? 1
+    : feeUnitChoice === "base" ? grossUnitPrice : grossUnitInToman;
+  const feeAmountResolved = feeAllowed
+    ? resolveFeeAmount({ typed: feeTyped, percent: feePercent, quantity: grossCoins, unitPriceInFeeUnit: grossUnitInFeeUnit })
+    : 0;
+  const cryptoFee = feeAmountResolved > 0
+    ? { amount: feeAmountResolved, unit: feeUnitChoice, ...(feePercent ? { percent: feeTyped } : {}) }
+    : undefined;
   const coinFeeAmount = cryptoFee?.unit === "asset" ? cryptoFee.amount : 0;
-  // Coins recorded: a buy keeps gross − fee; a sell gives away the entered quantity.
-  const recordedCoins = isCrypto && coinFeeAmount > 0 && isBuyTrade ? grossCoins - coinFeeAmount : grossCoins;
-  const effectiveBasePrice = !isCrypto || coinFeeAmount === 0 || grossCoins <= 0 ? grossBasePrice
-    : isBuyTrade ? grossBasePrice * grossCoins / recordedCoins
-      : grossBasePrice * (grossCoins - coinFeeAmount) / grossCoins;
-  const cryptoUnitPrice = effectiveBasePrice * (cryptoRate ?? 0);
-  const cryptoFeeToman = cryptoFee?.unit === "base" ? cryptoFee.amount * (cryptoRate ?? 0)
+  // Units recorded: a buy keeps quantity − fee; a sell gives away the entered quantity.
+  const recordedCoins = coinFeeAmount > 0 && isBuyTrade ? grossCoins - coinFeeAmount : grossCoins;
+  const effectiveUnitPrice = coinFeeAmount === 0 || grossCoins <= 0 ? grossUnitPrice
+    : isBuyTrade ? grossUnitPrice * grossCoins / recordedCoins
+      : grossUnitPrice * (grossCoins - coinFeeAmount) / grossCoins;
+  const cryptoUnitPrice = effectiveUnitPrice * (cryptoRate ?? 0);
+  const unitPriceToman = isCrypto ? cryptoUnitPrice : effectiveUnitPrice;
+  // Fees paid in base units or toman change the total; a fee in the asset's own unit is already in the quantity and price.
+  const tomanFeeInTotal = cryptoFee?.unit === "base" ? cryptoFee.amount * (cryptoRate ?? 0)
     : cryptoFee?.unit === "toman" ? cryptoFee.amount : 0;
-  const signedFeeToman = isBuyTrade ? cryptoFeeToman : -cryptoFeeToman;
+  const signedFeeToman = isBuyTrade ? tomanFeeInTotal : -tomanFeeInTotal;
+  // Toman value of the fee, shown next to it.
+  const feeValueToman = cryptoFee?.unit === "asset" ? cryptoFee.amount * grossUnitInToman : tomanFeeInTotal;
+  const feeUnitLabel = feeUnitChoice === "asset" ? (selectedAsset?.unit || assetDisplayName(selectedAsset) || "واحد")
+    : feeUnitChoice === "base" ? cryptoBaseName : "تومان";
+  const assetUnitLabel = selectedAsset
+    ? (selectedAsset.unit ? `${selectedAsset.unit} (${assetDisplayName(selectedAsset)})` : assetDisplayName(selectedAsset))
+    : "واحد دارایی";
+  const feeNote = feeTyped > 0 && !feeAllowed
+    ? "این واحد کارمزد با حسابی که انتخاب کرده‌اید سازگار نیست."
+    : !cryptoFee ? "اگر کارمزد ندارید، این فیلد را خالی بگذارید."
+      : [
+        feePercent ? `${exactQuantityText(feeTyped)}٪ از ${exactQuantityText(grossCoins)} ${selectedAsset?.unit || "واحد"} = ` : "",
+        `${exactQuantityText(cryptoFee.amount)} ${feeUnitLabel}`,
+        feeUnitChoice === "toman" ? "" : ` (≈ ${money(feeValueToman)})`,
+        cryptoFee.unit === "asset" && isBuyTrade
+          ? `؛ خالص دریافتی: ${exactQuantityText(recordedCoins)} ${selectedAsset?.unit || ""}؛ قیمت خرید واقعی هر ${selectedAsset?.unit || "واحد"}: ${exactQuantityText(Math.round(effectiveUnitPrice * 100) / 100)} ${isCrypto ? cryptoBaseName : "تومان"}. مبلغ پرداختی بدون تغییر ثبت می‌شود.`
+          : cryptoFee.unit === "asset"
+            ? `؛ از ${exactQuantityText(grossCoins)} ${selectedAsset?.unit || ""} فروخته‌شده، ${exactQuantityText(coinFeeAmount)} کارمزد است.`
+            : `؛ کارمزد به مبلغ ${isBuyTrade ? "پرداختی" : "دریافتی"} این معامله ${isBuyTrade ? "اضافه" : "کم"} می‌شود.`,
+      ].join("");
   const liquidAccounts = (data?.assets || []).filter(
     (asset) => assetMode(asset) === "cash" && asset.id !== form.assetId
   );
@@ -723,8 +759,7 @@ export function TransactionModal({
   const total =
     mode === "cash" ? num(form.quantity)
     : mode === "stock" || mode === "fixed" ? num(form.unitPrice)
-    : isCrypto ? recordedCoins * cryptoUnitPrice + signedFeeToman
-    : num(form.quantity) * num(form.unitPrice);
+    : recordedCoins * unitPriceToman + signedFeeToman;
 
   // Explain the selected choice in everyday language without changing its
   // stored `kind`: old transactions must never be classified by the UI itself.
@@ -752,12 +787,12 @@ export function TransactionModal({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const quantity = mode === "stock" || mode === "fixed" ? 1 : isCrypto ? recordedCoins : num(form.quantity);
-    const unitPrice = mode === "cash" ? 1 : isCrypto ? cryptoUnitPrice : num(form.unitPrice);
+    const quantity = mode === "stock" || mode === "fixed" ? 1 : recordedCoins;
+    const unitPrice = mode === "cash" ? 1 : mode === "stock" || mode === "fixed" ? num(form.unitPrice) : unitPriceToman;
     // Do not erase an old account reference just because an unclassified row's
     // notes were saved without confirming what the cash movement represented.
     if (quantity <= 0 || unitPrice <= 0 || (isCrypto && (!cryptoBase || num(form.basePrice) <= 0 || !(cryptoRate && cryptoRate > 0))) ||
-        (feeAmountInput > 0 && !feeAllowed) || (coinFeeAmount > 0 && grossCoins <= coinFeeAmount) ||
+        (feeTyped > 0 && !feeAllowed) || (coinFeeAmount > 0 && grossCoins <= coinFeeAmount) ||
         !form.assetId || !form.date ||
         ((!editing || editing.linkedTransactionId || editing.sourceAssetId || editing.destinationAssetId) && !form.kind)) return;
     const cashAccount = usesBaseAccount ? cryptoBase?.id
@@ -798,8 +833,13 @@ export function TransactionModal({
           stockDividendId: form.kind === "stock_dividend" ? form.stockDividendId : undefined,
           purchaseCapitalType: form.type === "buy" && mode !== "cash" && mode !== "stock"
             ? (form.purchaseCapitalType || undefined) as Transaction["purchaseCapitalType"] : undefined,
-          baseUnitPrice: isCrypto ? effectiveBasePrice : undefined,
-          fee: cryptoFee ? { ...cryptoFee, grossQuantity: grossCoins, grossBaseUnitPrice: grossBasePrice } : undefined,
+          baseUnitPrice: isCrypto ? effectiveUnitPrice : undefined,
+          fee: cryptoFee ? {
+            ...cryptoFee,
+            grossQuantity: grossCoins,
+            grossUnitPrice,
+            ...(isCrypto ? { grossBaseUnitPrice: grossUnitPrice } : {}),
+          } : undefined,
           sourceAssetId:
             form.type === "buy" && (form.kind === "trade" || form.kind === "transfer")
               ? (usesBaseAccount ? cryptoBase?.id : form.sourceAssetId) || undefined : undefined,
@@ -914,38 +954,6 @@ export function TransactionModal({
                   معادل هر {selectedAsset?.unit || "واحد"}: {money(cryptoUnitPrice || 0)}
                 </small>
               </div>
-              <>
-                  <label>
-                    <span>کارمزد این معامله (اختیاری)</span>
-                    <input
-                      inputMode="decimal"
-                      value={form.feeAmount}
-                      onChange={(e) => setForm({ ...form, feeAmount: e.target.value })}
-                      placeholder="0"
-                    />
-                  </label>
-                  <label>
-                    <span>کارمزد به چه واحدی پرداخت شد؟</span>
-                    <select value={form.feeUnit} onChange={(e) => setForm({ ...form, feeUnit: e.target.value as "asset" | "base" | "toman" })}>
-                      <option value="asset">
-                        {selectedAsset ? (selectedAsset.unit ? `${selectedAsset.unit} (${assetDisplayName(selectedAsset)})` : assetDisplayName(selectedAsset)) : "واحد دارایی"}
-                      </option>
-                      {usesBaseAccount && <option value="base">{cryptoBaseName}</option>}
-                      {!usesBaseAccount && <option value="toman">تومان</option>}
-                    </select>
-                    <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
-                      {feeAmountInput > 0 && !feeAllowed
-                        ? "این واحد کارمزد با حسابی که انتخاب کرده‌اید سازگار نیست."
-                        : cryptoFee?.unit === "asset" && isBuyTrade
-                          ? `خالص دریافتی: ${exactQuantityText(recordedCoins)} ${selectedAsset?.unit || ""}؛ قیمت خرید واقعی هر ${selectedAsset?.unit || "واحد"}: ${exactQuantityText(Math.round(effectiveBasePrice * 100) / 100)} ${cryptoBaseName}. مبلغ پرداختی بدون تغییر ثبت می‌شود.`
-                          : cryptoFee?.unit === "asset"
-                            ? `از ${exactQuantityText(grossCoins)} ${selectedAsset?.unit || ""}، ${exactQuantityText(coinFeeAmount)} کارمزد است و ${exactQuantityText(grossCoins - coinFeeAmount)} به خریدار می‌رسد؛ مبلغ دریافتی بر همین اساس است.`
-                            : cryptoFee
-                              ? `کارمزد به مبلغ ${isBuyTrade ? "پرداختی" : "دریافتی"} این معامله ${isBuyTrade ? "اضافه" : "کم"} می‌شود.`
-                              : "اگر کارمزد ندارید، این فیلد را خالی بگذارید."}
-                    </small>
-                  </label>
-              </>
             </>
           )}
           {mode !== "cash" && !isCrypto && (
@@ -961,6 +969,41 @@ export function TransactionModal({
                 placeholder="0"
               />
             </label>
+          )}
+          {feeApplies && (
+            <>
+              <label>
+                <span>کارمزد این معامله (اختیاری)</span>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    style={{ flex: 1 }}
+                    inputMode="decimal"
+                    value={form.feeAmount}
+                    onChange={(e) => setForm({ ...form, feeAmount: e.target.value })}
+                    placeholder="0"
+                  />
+                  <select
+                    value={form.feeMode}
+                    onChange={(e) => setForm({ ...form, feeMode: e.target.value as "amount" | "percent" })}
+                  >
+                    <option value="amount">مقدار</option>
+                    <option value="percent">درصد</option>
+                  </select>
+                </div>
+              </label>
+              <label>
+                <span>کارمزد به چه واحدی پرداخت شد؟</span>
+                <select
+                  value={form.feeUnit}
+                  onChange={(e) => setForm({ ...form, feeUnit: e.target.value as "asset" | "base" | "toman" })}
+                >
+                  <option value="asset">{assetUnitLabel}</option>
+                  {usesBaseAccount && <option value="base">{cryptoBaseName}</option>}
+                  {!usesBaseAccount && <option value="toman">تومان</option>}
+                </select>
+                <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>{feeNote}</small>
+              </label>
+            </>
           )}
         </div>
 
@@ -1414,14 +1457,30 @@ export function StockOrderModal({
     date: order?.date ?? todayIso(),
     notes: order?.notes ?? "",
     commission: String(order?.commission ?? 0),
+    commissionMode: "amount" as "amount" | "percent",
     sourceAssetId: order?.sourceAssetId ?? (cashAccounts.find((asset) => asset.id === "asset-hami") || cashAccounts[0])?.id ?? "",
     purchaseCapitalType: order?.purchaseCapitalType ?? (order ? "" : "new_capital"),
   });
 
-  const handleQtyOrRateChange = (qtyStr: string, rateStr: string, commStr: string, type: "buy" | "sell") => {
+  // Commission in toman: typed as an amount, or as a percent of the shares valued at the order price.
+  const commissionToman = (commStr: string, mode: "amount" | "percent", qty: number, rate: number) =>
+    resolveFeeAmount({
+      typed: num(commStr),
+      percent: mode === "percent",
+      quantity: qty,
+      unitPriceInFeeUnit: rate,
+    });
+
+  const handleQtyOrRateChange = (
+    qtyStr: string,
+    rateStr: string,
+    commStr: string,
+    type: "buy" | "sell",
+    mode: "amount" | "percent" = form.commissionMode,
+  ) => {
     const q = num(qtyStr);
     const r = num(rateStr);
-    const c = num(commStr);
+    const c = commissionToman(commStr, mode, q, r);
     if (q > 0 && r > 0) {
       const raw = q * r;
       const net = type === "buy" ? Math.round(raw + c) : Math.round(raw - c);
@@ -1448,7 +1507,7 @@ export function StockOrderModal({
     if (quantity <= 0 || totalPrice <= 0 || !symbol || !cashAccounts.some((asset) => asset.id === form.sourceAssetId)) return;
 
     const unitPriceVal = num(form.unitPrice) || Math.round(totalPrice / quantity);
-    const commVal = num(form.commission);
+    const commVal = commissionToman(form.commission, form.commissionMode, quantity, unitPriceVal);
     if (commVal < 0) return;
     const action = form.type === "buy" ? "خرید" : "فروش";
     const line1 = `${action} ${nf.format(quantity)} سهم ${symbol} در قیمت ${money(unitPriceVal)}`;
@@ -1515,7 +1574,7 @@ export function StockOrderModal({
                     ? form.purchaseCapitalType || (order?.type === "buy" ? "" : "new_capital")
                     : form.purchaseCapitalType,
                 });
-                handleQtyOrRateChange(form.quantity, form.unitPrice, form.commission, nextType);
+                handleQtyOrRateChange(form.quantity, form.unitPrice, form.commission, nextType, form.commissionMode);
               }}
             >
               <option value="buy">خرید سهام (برداشت از حساب تسویه)</option>
@@ -1571,17 +1630,38 @@ export function StockOrderModal({
             />
           </label>
           <label>
-            <span>کارمزد / عوارض (تومان)</span>
-            <input
-              inputMode="numeric"
-              value={form.commission}
-              onChange={(event) => {
-                const nextComm = event.target.value;
-                setForm({ ...form, commission: nextComm });
-                handleQtyOrRateChange(form.quantity, form.unitPrice, nextComm, form.type as "buy" | "sell");
-              }}
-              placeholder="۰"
-            />
+            <span>کارمزد / عوارض</span>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <input
+                style={{ flex: 1 }}
+                inputMode="decimal"
+                value={form.commission}
+                onChange={(event) => {
+                  const nextComm = event.target.value;
+                  setForm({ ...form, commission: nextComm });
+                  handleQtyOrRateChange(form.quantity, form.unitPrice, nextComm, form.type as "buy" | "sell");
+                }}
+                placeholder="۰"
+              />
+              <select
+                value={form.commissionMode}
+                onChange={(event) => {
+                  const nextMode = event.target.value as "amount" | "percent";
+                  setForm({ ...form, commissionMode: nextMode });
+                  handleQtyOrRateChange(form.quantity, form.unitPrice, form.commission, form.type as "buy" | "sell", nextMode);
+                }}
+              >
+                <option value="amount">تومان</option>
+                <option value="percent">درصد</option>
+              </select>
+            </div>
+            <small style={{ color: "var(--muted)", lineHeight: 1.8 }}>
+              {num(form.commission) > 0 && form.commissionMode === "percent"
+                ? `${exactQuantityText(num(form.commission))}٪ از ${exactQuantityText(num(form.quantity))} سهم = ${money(commissionToman(form.commission, "percent", num(form.quantity), num(form.unitPrice)))}`
+                : num(form.commission) > 0
+                  ? `کارمزد: ${money(num(form.commission))}`
+                  : "کارمزد به تومان ثبت می‌شود؛ برای درصد، از تعداد سهم و نرخ هر سهم حساب می‌شود."}
+            </small>
           </label>
           <label>
             <span>مبلغ خالص معامله (تومان)</span>
