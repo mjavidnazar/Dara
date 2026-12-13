@@ -177,15 +177,18 @@ const ASSET_SORT_OPTIONS: { id: AssetSortMode; label: string }[] = [
 
 const CASH_COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#db2777", "#059669", "#0891b2", "#65a30d"];
 
-/** Asset categories grouped into a few filter chips instead of one chip per raw category. */
-const ASSET_GROUP_ORDER = ["طلا و کالا", "سهام و صندوق", "ارز و کریپتو", "نقدینگی و درآمد ثابت", "سایر"];
-function assetGroupLabel(asset: Pick<Asset, "category">): string {
-  const category = asset.category ?? "";
-  if (category === "طلا آبشده" || category.startsWith("گواهی سپرده") || category === "روی") return "طلا و کالا";
-  if (category === "بورس" || category.includes("صندوق سرمایه")) return "سهام و صندوق";
-  if (category === "کپی ترید" || category === "تتر" || category === "کریپتو") return "ارز و کریپتو";
-  if (category === "نقد" || category === "دفتر نقدینگی" || category.includes("درآمد ثابت")) return "نقدینگی و درآمد ثابت";
-  return "سایر";
+/** Filter chips. An asset can belong to more than one group (copper, zinc and rebar are metals and certificates). */
+const ASSET_GROUP_ORDER = ["فلزات", "گواهی‌ها", "نقدینگی", "ارز و کریپتو", "کالا"];
+/** Groups are matched on the name the card shows, so they follow the names the owner sees. */
+function assetGroupLabels(asset: Pick<Asset, "name" | "displayName">): string[] {
+  const name = assetDisplayName(asset);
+  const groups: string[] = [];
+  if (["طلا", "مس", "روی", "میلگرد"].includes(name)) groups.push("فلزات");
+  if (["مس", "روی", "میلگرد", "قیر"].includes(name)) groups.push("گواهی‌ها");
+  if (["صندوق درآمد ثابت", "بانک", "کیف مفید", "کیف والکس", "کیف گواهی سپرده"].includes(name)) groups.push("نقدینگی");
+  if (["کپی ترید", "تتر", "Bitcoin"].includes(name)) groups.push("ارز و کریپتو");
+  if (name === "سیگار") groups.push("کالا");
+  return groups;
 }
 
 export function DashboardView({
@@ -2058,6 +2061,8 @@ export function AssetsView({
   onCapitalIncrease,
   onStockImport,
   onOpenStocks,
+  openingValues,
+  openingStockValue,
 }: {
   metrics: AssetMetric[];
   stockSummary: BourseSummary;
@@ -2075,6 +2080,9 @@ export function AssetsView({
   onCapitalIncrease?: (targetAssetId?: string) => void;
   onStockImport?: () => void;
   onOpenStocks?: () => void;
+  /** Value of each asset on the first day of the selected period. */
+  openingValues?: Map<string, number>;
+  openingStockValue?: number;
 }) {
   const [search, setSearch] = useState("");
   const [selectedCat, setSelectedCat] = useState("همه");
@@ -2082,8 +2090,7 @@ export function AssetsView({
   const assetGroups = useMemo(() => {
     const counts = new Map<string, number>();
     metrics.forEach((m) => {
-      const label = assetGroupLabel(m.asset);
-      counts.set(label, (counts.get(label) ?? 0) + 1);
+      assetGroupLabels(m.asset).forEach((label) => counts.set(label, (counts.get(label) ?? 0) + 1));
     });
     return [
       { id: "همه", label: "همه", count: metrics.length },
@@ -2100,7 +2107,7 @@ export function AssetsView({
         (m.asset.displayName && m.asset.displayName.toLowerCase().includes(search.toLowerCase())) ||
         (m.asset.category && m.asset.category.toLowerCase().includes(search.toLowerCase())) ||
         (m.asset.notes && m.asset.notes.toLowerCase().includes(search.toLowerCase()));
-      const matchCat = selectedCat === "همه" || assetGroupLabel(m.asset) === selectedCat;
+      const matchCat = selectedCat === "همه" || assetGroupLabels(m.asset).includes(selectedCat);
       return matchSearch && matchCat;
     });
   }, [metrics, search, selectedCat]);
@@ -2435,6 +2442,14 @@ export function AssetsView({
                       </b>
                     </div>
                   )}
+                  <div title={dateFrom ? undefined : "ارزش اول دوره فقط وقتی یک دوره انتخاب شده باشد معنا دارد"}>
+                    <small>ارزش اول دوره</small>
+                    <b>
+                      {!dateFrom
+                        ? "—"
+                        : money(isBourse ? (openingStockValue ?? 0) : (openingValues?.get(item.asset.id) ?? 0))}
+                    </b>
+                  </div>
                   <div>
                     <small>{dateFrom ? "سود / زیان بازه" : "سود / زیان کل"}</small>
                     {isCoin && item.baseProfit !== undefined ? (

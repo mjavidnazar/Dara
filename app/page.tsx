@@ -1098,6 +1098,8 @@ export default function App() {
               onCapitalIncrease={(targetAssetId?: string) => openCapitalDeposit("آورده نقدی جدید", targetAssetId)}
               onStockImport={() => stockImportRef.current?.click()}
               onOpenStocks={() => setView("stocks")}
+              openingValues={periodPerformance?.openingValues}
+              openingStockValue={periodPerformance?.openingStockValue}
             />
           )}
 

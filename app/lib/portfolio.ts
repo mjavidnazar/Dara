@@ -1399,6 +1399,10 @@ export function getMonthlyCashFlows(data: PortfolioData): MonthlyCashFlow[] {
 export interface PeriodPerformanceResult {
   /** Closing snapshot from the day before the selected start date. */
   openingDate: string;
+  /** Market value of each asset on the first day of the period, keyed by asset id. */
+  openingValues: Map<string, number>;
+  /** Market value of the stock sub-portfolio on the first day of the period. */
+  openingStockValue: number;
   /** Portfolio value at the opening snapshot, with the stock sub-portfolio counted once. */
   openingValue: number;
   /** Profit earned between the opening and closing snapshots (not annualized). */
@@ -1646,6 +1650,8 @@ export function calculatePeriodPerformance(
 
   return {
     openingDate,
+    openingValues: new Map(openingMetrics.map((metric) => [metric.asset.id, Math.max(0, metric.marketValue)])),
+    openingStockValue: openingStocks.reduce((sum, metric) => sum + safeNumber(metric.value), 0),
     openingValue,
     totalProfit,
     totalReturnBase,
