@@ -32,6 +32,8 @@ export interface AuditIssue {
   title: string;
   detail: string;
   target: AuditTarget;
+  /** Shown to the owner but does not stop the profit figures from being reliable (e.g. an old price). */
+  advisory?: boolean;
 }
 
 export interface CapitalFlow {
@@ -83,8 +85,8 @@ export function analyzeCapital(
   const orders = data.stockOrders || [];
   const fundingCandidates = findFundingCandidates(data, asOf);
   const cashShortfalls = traceCashShortfalls(data, asOf);
-  const addIssue = (id: string, severity: AuditIssue["severity"], title: string, detail: string, target: AuditTarget) => {
-    issues.push({ id, severity, title, detail, target });
+  const addIssue = (id: string, severity: AuditIssue["severity"], title: string, detail: string, target: AuditTarget, advisory = false) => {
+    issues.push({ id, severity, title, detail, target, ...(advisory ? { advisory: true } : {}) });
   };
   const addFlow = (target: AuditTarget, date: string, label: string, amount: number, kind: CapitalFlow["kind"]) => {
     flows.push({ id: `${target.type}-${"id" in target ? target.id : date}`, target, date, label, amount, kind });
@@ -360,7 +362,7 @@ export function analyzeCapital(
       } else if (priceDate > asOf) {
         addIssue(`future-price-${asset.id}`, "error", `ارزش‌گذاری ${asset.name} در آینده ثبت شده`, "مانده یا نرخ آینده نمی‌تواند مبنای ارزش امروز باشد. تاریخ/نرخ را بررسی کنید.", { type: "price", id: asset.id });
       } else if ((Date.parse(`${asOf}T12:00:00Z`) - Date.parse(`${priceDate}T12:00:00Z`)) / 86400000 > 30) {
-        addIssue(`stale-${asset.id}`, "warning", `قیمت ${asset.name} قدیمی است`, `آخرین نرخ ثبت‌شده مربوط به ${priceDate} است. برای سود تا امروز، قیمت را به‌روز کنید.`, { type: "price", id: asset.id });
+        addIssue(`stale-${asset.id}`, "warning", `قیمت ${asset.name} قدیمی است`, `آخرین نرخ ثبت‌شده مربوط به ${priceDate} است. برای سود تا امروز، قیمت را به‌روز کنید.`, { type: "price", id: asset.id }, true);
       }
     }
   }
@@ -402,7 +404,7 @@ export function analyzeCapital(
       const latest = latestStockPrice(data.stockPrices || [], symbol, asOf);
       if (!latest || !(latest.price > 0)) addIssue(`stock-price-${symbol}`, "error", `قیمت سهام ${symbol} ثبت نشده`, "بدون قیمت پایانی، سود و ارزش روز این نماد قابل اتکا نیست.", { type: "price" });
       else if ((Date.parse(`${asOf}T12:00:00Z`) - Date.parse(`${latest.date}T12:00:00Z`)) / 86400000 > 30) {
-        addIssue(`stock-stale-${symbol}`, "warning", `قیمت سهام ${symbol} قدیمی است`, `آخرین نرخ ثبت‌شده مربوط به ${latest.date} است. قیمت‌ها را در بخش بورس به‌روز کنید.`, { type: "price" });
+        addIssue(`stock-stale-${symbol}`, "warning", `قیمت سهام ${symbol} قدیمی است`, `آخرین نرخ ثبت‌شده مربوط به ${latest.date} است. قیمت‌ها را در بخش بورس به‌روز کنید.`, { type: "price" }, true);
       }
     }
   }
@@ -481,6 +483,7 @@ export function analyzeCapital(
     initialCapital, additionalCapital, withdrawals, possibleDeposits, possibleWithdrawals,
     netCapital, estimatedNetCapital, currentValue, recordedProfit, estimatedProfit, profitGap,
     pendingDividends, paidOutside, issues, flows, fundingCandidates, cashShortfalls,
-    isReliable: initialCapital !== null && issues.length === 0,
+    // Warnings (for example an old price) are shown but do not block the profit figures.
+    isReliable: initialCapital !== null && issues.every((issue) => issue.advisory === true),
   };
 }

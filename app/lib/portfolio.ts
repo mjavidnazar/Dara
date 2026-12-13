@@ -5,6 +5,7 @@ import type {
   AssetMetric,
   BourseSummary,
   PortfolioData,
+  PortfolioPeriod,
   PriceHistory,
   PurchaseCapitalType,
   StockDividend,
@@ -327,6 +328,37 @@ export function copySnapshotRate(asset: Asset, latest?: PriceHistory): number {
     ? latest.price : (asset.copyUsdRate ?? asset.currentPrice);
 }
 
+/** A copy-trading balance recorded on a date (USD balance and its rate). */
+export interface CopyBalanceSnapshot {
+  assetId: string;
+  date: string;
+  balance: number;
+  rate: number;
+}
+
+/**
+ * Copy-trading balances recorded when periods were closed. Each carry-over row is the
+ * closing balance of the day before the next period starts. These are the only dated
+ * balances the app keeps, so history uses them before the current snapshot.
+ */
+export function copyBalanceSnapshots(periods: PortfolioPeriod[] = []): CopyBalanceSnapshot[] {
+  const snapshots: CopyBalanceSnapshot[] = [];
+  for (const period of periods) {
+    if (!period.carryOver || !validIsoDate(period.from)) continue;
+    const date = dayBefore(period.from);
+    for (const row of period.carryOver) {
+      if (row.kind !== "asset" || !row.assetId) continue;
+      snapshots.push({
+        assetId: row.assetId,
+        date,
+        balance: Math.max(0, safeNumber(row.quantity)),
+        rate: Math.max(0, safeNumber(row.price)),
+      });
+    }
+  }
+  return snapshots;
+}
+
 export function isInterestTransaction(tx: Pick<Transaction, "type" | "kind" | "notes">) {
   if (tx.kind) return tx.kind === "interest";
   // Legacy imports had no kind. Only recognizable interest deposits retain the old treatment;
@@ -392,6 +424,7 @@ export function metricsAt(
   until?: string,
   fundingAllocation?: PurchaseFundingMap,
   allowCurrentPriceFallback = true,
+  copySnapshots: CopyBalanceSnapshot[] = [],
 ): AssetMetric[] {
   const asOf = until ?? todayIso();
   const fundingByPurchase = fundingAllocation ??
@@ -496,12 +529,23 @@ export function metricsAt(
       // never place today's snapshot into a date before the first deposit.
       const useSnapshot = (!asset.lastValuationAt || (validIsoDate(asset.lastValuationAt) && asset.lastValuationAt <= asOf)) &&
         (!until || until >= todayIso() || Boolean(asset.lastValuationAt && until >= asset.lastValuationAt));
-      const copyUsd = useSnapshot
-        ? safeNumber(asset.copyUsdBalance ?? quantity)
-        : Math.max(0, quantity);
-      const copyRate = useSnapshot
-        ? safeNumber(copySnapshotRate(asset, latestPrice))
-        : safeNumber(historicalPrice ?? list[list.length - 1]?.unitPrice);
+      // A balance recorded at a period close is a dated snapshot too: the newest one on or
+      // before asOf wins unless the current snapshot is newer than it.
+      const recorded = copySnapshots
+        .filter((s) => s.assetId === asset.id && validIsoDate(s.date) && s.date <= asOf)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .at(-1);
+      const useRecorded = Boolean(recorded) && (!useSnapshot || (Boolean(asset.lastValuationAt) && (recorded?.date ?? "") > (asset.lastValuationAt ?? "")));
+      const copyUsd = useRecorded
+        ? safeNumber(recorded?.balance)
+        : useSnapshot
+          ? safeNumber(asset.copyUsdBalance ?? quantity)
+          : Math.max(0, quantity);
+      const copyRate = useRecorded
+        ? safeNumber(recorded?.rate)
+        : useSnapshot
+          ? safeNumber(copySnapshotRate(asset, latestPrice))
+          : safeNumber(historicalPrice ?? list[list.length - 1]?.unitPrice);
       displayPrice = copyRate;
       displayQuantity = copyUsd;
       marketValue = copyUsd * copyRate;
@@ -572,16 +616,17 @@ export function metricsAt(
     // portion enters the return denominator; reinvested/internal funds do not.
     // Old unmarked purchases remain included for backup compatibility. Cash
     // accounts keep their own basis.
-    const returnCapitalBase = mode === "cash"
-      ? costBasis > 0 ? costBasis : totalProfit > 0 ? totalProfit : 0
-      : newCapitalBuys;
-    const profitPercent = returnCapitalBase > 0
-      ? (totalProfit / returnCapitalBase) * 100 : 0;
-
     const freshCapital =
       peakCapital > 0
         ? peakCapital
         : Math.max(0, costBasis, totalGrossBuys);
+    // A cash account without a cost basis (e.g. interest only) is measured on the capital it
+    // holds. Using its own profit as the base would always show 100%.
+    const returnCapitalBase = mode === "cash"
+      ? (costBasis > 0 ? costBasis : freshCapital)
+      : newCapitalBuys;
+    const profitPercent = returnCapitalBase > 0
+      ? (totalProfit / returnCapitalBase) * 100 : 0;
     const capitalRoi = freshCapital > 0 ? (totalProfit / freshCapital) * 100 : 0;
     const isRiskFree = totalGrossSells >= totalGrossBuys && totalGrossBuys > 0;
     const netCashInvested = totalGrossBuys - totalGrossSells;
@@ -1158,7 +1203,7 @@ export function portfolioTimeline(data: PortfolioData) {
     const fundingAllocation = buildPurchaseFundingAllocation(
       safeData.assets || [], safeData.transactions || [], safeData.stockOrders || [], date
     ).byPurchase;
-    const metrics = metricsAt(safeData.assets || [], safeData.transactions || [], safeData.prices || [], date, fundingAllocation);
+    const metrics = metricsAt(safeData.assets || [], safeData.transactions || [], safeData.prices || [], date, fundingAllocation, true, copyBalanceSnapshots(safeData.periods));
     const sData = stockMetrics(
       (safeData.stockOrders || []).filter((o) => o.date <= date),
       (safeData.stockPrices || []).filter((p) => p.date <= date),
@@ -1273,7 +1318,9 @@ export function getSegmentsAtDate(
     safeData.transactions || [],
     safeData.prices || [],
     dateStr,
-    fundingAllocation
+    fundingAllocation,
+    true,
+    copyBalanceSnapshots(safeData.periods)
   );
   const sData = stockMetrics(
     (safeData.stockOrders || []).filter((o) => o.date <= dateStr),
@@ -1473,10 +1520,12 @@ export function calculatePeriodPerformance(
   const endFunding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, to);
   const openingFunding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, openingDate);
   const openingMetrics = metricsAt(
-    data.assets, data.transactions, data.prices, openingDate, openingFunding.byPurchase, false
+    data.assets, data.transactions, data.prices, openingDate, openingFunding.byPurchase, false,
+    copyBalanceSnapshots(data.periods)
   );
   const closingMetrics = metricsAt(
-    data.assets, data.transactions, data.prices, to, endFunding.byPurchase, to >= todayIso()
+    data.assets, data.transactions, data.prices, to, endFunding.byPurchase, to >= todayIso(),
+    copyBalanceSnapshots(data.periods)
   );
   const openingStocks = stockMetrics(
     data.stockOrders, data.stockPrices, data.stockDividends, openingFunding.byPurchase, openingDate

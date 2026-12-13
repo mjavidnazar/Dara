@@ -68,6 +68,7 @@ import {
   uid,
   validIsoDate,
   calculatePeriodPerformance,
+  copyBalanceSnapshots,
 } from "./lib/portfolio";
 import { fixedIncomeSymbols, markFixedIncomeSymbol, migrateFixedIncomeStocks } from "./lib/fixedIncome";
 import { liquidBalances } from "./lib/liquidity";
@@ -481,9 +482,9 @@ export default function App() {
   const rawMetrics = useMemo(
     () => metricsAt(
       data.assets, data.transactions, data.prices, asOfDate,
-      purchaseFundingAllocation, asOfDate >= todayIso()
+      purchaseFundingAllocation, asOfDate >= todayIso(), copyBalanceSnapshots(data.periods)
     ),
-    [data.assets, data.transactions, data.prices, asOfDate, purchaseFundingAllocation]
+    [data.assets, data.transactions, data.prices, asOfDate, purchaseFundingAllocation, data.periods]
   );
 
   const currentOrders = useMemo(

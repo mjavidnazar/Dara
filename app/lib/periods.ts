@@ -8,6 +8,7 @@ import {
   todayIso,
   uid,
   validIsoDate,
+  copyBalanceSnapshots,
 } from "./portfolio";
 import type {
   CarryOverRow,
@@ -50,7 +51,8 @@ export function proposeCarryOver(data: PortfolioData, closeDate: string): CarryO
   const rows: CarryOverRow[] = [];
 
   for (const metric of metricsAt(
-    data.assets, data.transactions, data.prices, closeDate, funding, closeDate >= todayIso()
+    data.assets, data.transactions, data.prices, closeDate, funding, closeDate >= todayIso(),
+    copyBalanceSnapshots(data.periods)
   )) {
     // The Bourse row is replaced by its per-symbol rows below.
     if (metric.asset.name === "بورس") continue;
