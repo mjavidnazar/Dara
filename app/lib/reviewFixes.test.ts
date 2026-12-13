@@ -40,7 +40,7 @@ test("without any recorded snapshot the deposit-based approximation is unchanged
   assert.equal(past.quantity, 1000);
 });
 
-test("a period's closing copy balance equals the next period's opening value", () => {
+test("each period keeps its own copy balance: the first closes on its balance, the next opens on its carry-over", () => {
   const first: PortfolioPeriod = { id: "p1", label: "اول", from: "2026-01-01", to: "2026-11-22", createdAt: "2026-11-22" };
   const second: PortfolioPeriod = {
     id: "p2", label: "دوم", from: "2026-11-23", createdAt: "2026-11-23",
@@ -50,16 +50,17 @@ test("a period's closing copy balance equals the next period's opening value", (
   const closeFirst = calculatePeriodPerformance(withPeriods, first.from, first.to!, undefined);
   const openSecond = calculatePeriodPerformance(withPeriods, second.from, "2026-12-13", second.carryOver);
   assert.ok(closeFirst && openSecond);
-  const closing = closeFirst.metrics.reduce((sum, item) => sum + item.marketValue, 0);
-  assert.equal(Math.round(closing), Math.round(openSecond.openingValue));
+  const firstCopy = closeFirst.metrics.find((item) => item.asset.id === copy.id);
+  assert.equal(firstCopy?.quantity, 1000);
+  assert.equal(openSecond.openingValue, 400 * 250);
 });
 
-test("copyBalanceSnapshots dates each closing balance on the day before the next period", () => {
+test("copyBalanceSnapshots dates each carry-over balance on the first day of its period", () => {
   const second: PortfolioPeriod = {
     id: "p2", label: "دوم", from: "2026-11-23", createdAt: "x",
     carryOver: [{ key: "asset:copy", kind: "asset", assetId: copy.id, label: copy.name, quantity: 400, price: 250 }],
   };
-  assert.deepEqual(copyBalanceSnapshots([second]), [{ assetId: copy.id, date: "2026-11-22", balance: 400, rate: 250 }]);
+  assert.deepEqual(copyBalanceSnapshots([second]), [{ assetId: copy.id, date: "2026-11-23", balance: 400, rate: 250 }]);
 });
 
 test("a cash account with interest but no cost basis is not shown as 100% profit", () => {

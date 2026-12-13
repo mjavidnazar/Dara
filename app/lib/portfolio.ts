@@ -337,15 +337,16 @@ export interface CopyBalanceSnapshot {
 }
 
 /**
- * Copy-trading balances recorded when periods were closed. Each carry-over row is the
- * closing balance of the day before the next period starts. These are the only dated
- * balances the app keeps, so history uses them before the current snapshot.
+ * Copy-trading balance of each period, taken from the first day of that period. A period
+ * that carries over balances holds those balances from its first day on; a period before
+ * it keeps its own balance until the day it closes. Periods without a carry-over (the first
+ * one) use the deposit-based balance.
  */
 export function copyBalanceSnapshots(periods: PortfolioPeriod[] = []): CopyBalanceSnapshot[] {
   const snapshots: CopyBalanceSnapshot[] = [];
   for (const period of periods) {
     if (!period.carryOver || !validIsoDate(period.from)) continue;
-    const date = dayBefore(period.from);
+    const date = period.from;
     for (const row of period.carryOver) {
       if (row.kind !== "asset" || !row.assetId) continue;
       snapshots.push({
@@ -1434,9 +1435,13 @@ export function calculatePeriodPerformance(
   const openingDate = dayBefore(from);
   const endFunding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, to);
   const openingFunding = buildPurchaseFundingAllocation(data.assets, data.transactions, data.stockOrders, openingDate);
+  // A period's opening is the balance it starts with, so its snapshot applies on the opening
+  // date (the day before the period starts). The closing of the previous period does not see it.
+  const openingCopySnapshots = copyBalanceSnapshots(data.periods)
+    .map((snapshot) => ({ ...snapshot, date: dayBefore(snapshot.date) }));
   const openingMetrics = metricsAt(
     data.assets, data.transactions, data.prices, openingDate, openingFunding.byPurchase, false,
-    copyBalanceSnapshots(data.periods)
+    openingCopySnapshots
   );
   const closingMetrics = metricsAt(
     data.assets, data.transactions, data.prices, to, endFunding.byPurchase, to >= todayIso(),
