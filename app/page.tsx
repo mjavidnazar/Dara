@@ -1097,6 +1097,7 @@ export default function App() {
               onViewTransactions={(asset: Asset) => { setViewingTxFocusId(undefined); setViewingTxAsset(asset); }}
               onCapitalIncrease={(targetAssetId?: string) => openCapitalDeposit("آورده نقدی جدید", targetAssetId)}
               onStockImport={() => stockImportRef.current?.click()}
+              onOpenStocks={() => setView("stocks")}
             />
           )}
 

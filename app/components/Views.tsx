@@ -169,13 +169,24 @@ export function SortableHeader<T extends string>({
 const tetherFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
 type AssetSortMode = "default" | "value" | "profitAmount" | "profitPercent";
 const ASSET_SORT_OPTIONS: { id: AssetSortMode; label: string }[] = [
-  { id: "default", label: "ترتیب پیش‌فرض" },
+  { id: "default", label: "پیش‌فرض (ارزش؛ بسته‌ها در انتها)" },
   { id: "value", label: "بیشترین ارزش موجودی" },
   { id: "profitAmount", label: "بیشترین سود (تومان)" },
   { id: "profitPercent", label: "بیشترین درصد سود" },
 ];
 
 const CASH_COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#db2777", "#059669", "#0891b2", "#65a30d"];
+
+/** Asset categories grouped into a few filter chips instead of one chip per raw category. */
+const ASSET_GROUP_ORDER = ["طلا و کالا", "سهام و صندوق", "ارز و کریپتو", "نقدینگی و درآمد ثابت", "سایر"];
+function assetGroupLabel(asset: Pick<Asset, "category">): string {
+  const category = asset.category ?? "";
+  if (category === "طلا آبشده" || category.startsWith("گواهی سپرده") || category === "روی") return "طلا و کالا";
+  if (category === "بورس" || category.includes("صندوق سرمایه")) return "سهام و صندوق";
+  if (category === "کپی ترید" || category === "تتر" || category === "کریپتو") return "ارز و کریپتو";
+  if (category === "نقد" || category === "دفتر نقدینگی" || category.includes("درآمد ثابت")) return "نقدینگی و درآمد ثابت";
+  return "سایر";
+}
 
 export function DashboardView({
   data,
@@ -2046,6 +2057,7 @@ export function AssetsView({
   onViewTransactions,
   onCapitalIncrease,
   onStockImport,
+  onOpenStocks,
 }: {
   metrics: AssetMetric[];
   stockSummary: BourseSummary;
@@ -2062,16 +2074,22 @@ export function AssetsView({
   onViewTransactions?: (asset: Asset) => void;
   onCapitalIncrease?: (targetAssetId?: string) => void;
   onStockImport?: () => void;
+  onOpenStocks?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const [selectedCat, setSelectedCat] = useState("همه");
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
+  const assetGroups = useMemo(() => {
+    const counts = new Map<string, number>();
     metrics.forEach((m) => {
-      if (m.asset?.category) set.add(m.asset.category);
+      const label = assetGroupLabel(m.asset);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
     });
-    return ["همه", ...Array.from(set)];
+    return [
+      { id: "همه", label: "همه", count: metrics.length },
+      ...ASSET_GROUP_ORDER.filter((label) => counts.has(label))
+        .map((label) => ({ id: label, label, count: counts.get(label) ?? 0 })),
+    ];
   }, [metrics]);
 
   const filtered = useMemo(() => {
@@ -2082,7 +2100,7 @@ export function AssetsView({
         (m.asset.displayName && m.asset.displayName.toLowerCase().includes(search.toLowerCase())) ||
         (m.asset.category && m.asset.category.toLowerCase().includes(search.toLowerCase())) ||
         (m.asset.notes && m.asset.notes.toLowerCase().includes(search.toLowerCase()));
-      const matchCat = selectedCat === "همه" || m.asset.category === selectedCat;
+      const matchCat = selectedCat === "همه" || assetGroupLabel(m.asset) === selectedCat;
       return matchSearch && matchCat;
     });
   }, [metrics, search, selectedCat]);
@@ -2090,7 +2108,11 @@ export function AssetsView({
   const [sortMode, setSortMode] = useState<AssetSortMode>("default");
   const [sortOpen, setSortOpen] = useState(false);
   const sorted = useMemo(() => {
-    if (sortMode === "default") return filtered;
+    if (sortMode === "default") {
+      // Open positions by value first; closed positions (no units left) at the end.
+      const isClosed = (item: AssetMetric) => item.quantity === 0 && assetMode(item.asset) !== "cash";
+      return [...filtered].sort((a, b) => Number(isClosed(a)) - Number(isClosed(b)) || b.marketValue - a.marketValue);
+    }
     const copy = [...filtered];
     if (sortMode === "value") copy.sort((a, b) => b.marketValue - a.marketValue);
     if (sortMode === "profitAmount") copy.sort((a, b) => b.totalProfit - a.totalProfit);
@@ -2120,6 +2142,10 @@ export function AssetsView({
   const totalFilteredProfit = useMemo(
     () => filtered.reduce((sum, item) => sum + item.totalProfit, 0),
     [filtered]
+  );
+  const portfolioTotalValue = useMemo(
+    () => metrics.reduce((sum, item) => sum + Math.max(0, item.marketValue), 0),
+    [metrics]
   );
 
 
@@ -2157,14 +2183,15 @@ export function AssetsView({
       {/* Category Pills and Summary Stats */}
       <div className="assets-filter-bar">
         <div className="category-pills-list">
-          {categories.map((cat) => (
+          {assetGroups.map((group) => (
             <button
-              key={cat}
+              key={group.id}
               type="button"
-              className={`cat-pill-btn ${selectedCat === cat ? "active" : ""}`}
-              onClick={() => setSelectedCat(cat)}
+              className={`cat-pill-btn ${selectedCat === group.id ? "active" : ""}`}
+              onClick={() => setSelectedCat(group.id)}
             >
-              {cat}
+              {group.label}
+              <span className="cat-count">{nf.format(group.count)}</span>
             </button>
           ))}
         </div>
@@ -2248,6 +2275,11 @@ export function AssetsView({
           const baseAsset = isCoin ? metrics.find((metric) => metric.asset.id === item.asset.baseAssetId)?.asset : undefined;
           const baseUnit = baseAsset ? currencySymbol(baseAsset) : "واحد پایه";
           const roundTwo = (value: number) => Math.round(value * 100) / 100;
+          const isCopy = mode === "copy";
+          const unitLabel = item.asset.unit || "واحد";
+          const avgLabel = isCopy ? `میانگین خرید هر ${unitLabel} (تومان)` : `میانگین خرید هر ${unitLabel}`;
+          const priceLabel = isCopy ? `قیمت هر ${unitLabel} (تومان)` : `قیمت روز هر ${unitLabel}`;
+          const share = portfolioTotalValue > 0 ? Math.max(0, item.marketValue) / portfolioTotalValue * 100 : 0;
           const signedBase = (value: number) =>
             `${value >= 0 ? "+" : "−"}${nf.format(Math.abs(roundTwo(value)))} ${baseUnit}`;
           return (
@@ -2322,19 +2354,32 @@ export function AssetsView({
               <div className="asset-card-body">
                 <div className="body-val-row">
                   <span>ارزش روز</span>
-                  <strong>{marketValueText(item)}</strong>
+                  {item.currencyValue !== undefined && item.currencyUnit ? (
+                    <strong>
+                      {nf.format(roundTwo(item.currencyValue))} {item.currencyUnit}
+                      <small className="body-val-sub">{money(item.marketValue)}</small>
+                    </strong>
+                  ) : (
+                    <strong>{marketValueText(item)}</strong>
+                  )}
                 </div>
 
                 <div className="body-meta-grid">
-                  <div>
-                    <small>موجودی</small>
-                    <b>
-                      {isCoin ? exactQuantityText(item.quantity) : nf.format(item.quantity)} {item.asset.unit || "واحد"}
-                    </b>
-                  </div>
-                  {mode !== "cash" && (
+                  {!isBourse && (
                     <div>
-                      <small>{breakEvenMode ? "میانگین خرید (معاملات ثبت‌شده)" : "میانگین خرید موجودی"}</small>
+                      <small>موجودی</small>
+                      <b>
+                        {isCoin ? exactQuantityText(item.quantity) : nf.format(item.quantity)} {item.asset.unit || "واحد"}
+                      </b>
+                    </div>
+                  )}
+                  <div>
+                    <small>سهم از پرتفو</small>
+                    <b>{nf.format(roundTwo(share))}٪</b>
+                  </div>
+                  {mode !== "cash" && !isBourse && (
+                    <div>
+                      <small>{breakEvenMode ? "میانگین خرید (معاملات ثبت‌شده)" : avgLabel}</small>
                       <b>{(() => {
                         if (isCoin) {
                           const baseAverage = breakEvenMode
@@ -2380,9 +2425,9 @@ export function AssetsView({
                       </b>
                     </div>
                   )}
-                  {mode !== "cash" && (
+                  {mode !== "cash" && !isBourse && (
                     <div>
-                      <small>قیمت روز هر واحد</small>
+                      <small>{priceLabel}</small>
                       <b>
                         {isCoin && item.basePrice !== undefined
                           ? `${nf.format(roundTwo(item.basePrice))} ${baseUnit}`
@@ -2427,15 +2472,28 @@ export function AssetsView({
               </div>
 
               <div className="asset-card-actions">
-                {onViewTransactions && (
-                  <button
-                    type="button"
-                    className="button ghost small-btn"
-                    onClick={() => onViewTransactions(item.asset)}
-                    title="مشاهده تمام معاملات این دارایی"
-                  >
-                    <FileText size={14} /> مشاهده معاملات
-                  </button>
+                {isBourse ? (
+                  onOpenStocks && (
+                    <button
+                      type="button"
+                      className="button ghost small-btn"
+                      onClick={onOpenStocks}
+                      title="مشاهده سهام، سود و معاملات بورس"
+                    >
+                      <FileText size={14} /> مشاهده سهام
+                    </button>
+                  )
+                ) : (
+                  onViewTransactions && (
+                    <button
+                      type="button"
+                      className="button ghost small-btn"
+                      onClick={() => onViewTransactions(item.asset)}
+                      title="مشاهده تمام معاملات این دارایی"
+                    >
+                      <FileText size={14} /> مشاهده معاملات
+                    </button>
+                  )
                 )}
                 {item.asset.id === "asset-bank" && onCapitalIncrease && (
                   <button
@@ -2456,7 +2514,7 @@ export function AssetsView({
                     مانده دلاری
                   </button>
                 )}
-                {onEdit && (
+                {onEdit && !isBourse && (
                   <button
                     type="button"
                     className="button ghost small-btn icon-only"

@@ -59,7 +59,7 @@ test("a fully sold profitable asset uses all purchase costs, not its zero remain
   assert.ok(!markup.includes(">+۱۰۰٪</span>"), "Assets card must not fabricate a 100% gain");
   assert.ok(markup.includes(money(300)), "card explains the historical purchase denominator");
   assert.ok(markup.includes(`مخرج درصد بازده: ${money(300)}`), "the card displays its return base");
-  assert.match(markup, /<small>میانگین خرید موجودی<\/small><b>—<\/b>/,
+  assert.match(markup, /<small>میانگین خرید هر عدد<\/small><b>—<\/b>/,
     "a sold-out holding has no current average cost; historical purchases still define its return");
   assert.ok(markup.includes(money(150)), "realized profit is unchanged");
 });
