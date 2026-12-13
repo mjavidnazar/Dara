@@ -2451,8 +2451,8 @@ export function AssetsView({
                       <small>سرمایه حال حاضر دوره</small>
                       <b>{dateFrom ? money(stockCapital ?? 0) : "—"}</b>
                     </div>
-                  ) : (
-                    <div title={dateFrom ? undefined : "ارزش اول دوره فقط وقتی یک دوره انتخاب شده باشد معنا دارد"}>
+                  ) : dateFrom && Math.round(opening?.value ?? 0) > 0 ? (
+                    <div>
                       <small>ارزش اول دوره</small>
                       <b>
                         {!dateFrom ? "—" : openingHasCurrency ? (
@@ -2464,7 +2464,7 @@ export function AssetsView({
                         ) : money(opening?.value ?? 0)}
                       </b>
                     </div>
-                  )}
+                  ) : null}
                   <div>
                     <small>{dateFrom ? "سود کل بازه" : "سود کل"}</small>
                     {isCoin && item.baseProfit !== undefined ? (
