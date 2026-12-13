@@ -1396,13 +1396,22 @@ export function getMonthlyCashFlows(data: PortfolioData): MonthlyCashFlow[] {
   });
 }
 
+/** Opening value of one asset. Currency-priced assets also carry their amount in that currency. */
+export interface PeriodOpeningValue {
+  value: number;
+  currencyValue?: number;
+  currencyUnit?: string;
+}
+
 export interface PeriodPerformanceResult {
   /** Closing snapshot from the day before the selected start date. */
   openingDate: string;
-  /** Market value of each asset on the first day of the period, keyed by asset id. */
-  openingValues: Map<string, number>;
+  /** Opening value of each asset on the first day of the period, keyed by asset id. */
+  openingValues: Map<string, PeriodOpeningValue>;
   /** Market value of the stock sub-portfolio on the first day of the period. */
   openingStockValue: number;
+  /** Bourse capital of the period: opening stock value plus purchases of shares still held at the end. */
+  stockCapital: number;
   /** Portfolio value at the opening snapshot, with the stock sub-portfolio counted once. */
   openingValue: number;
   /** Profit earned between the opening and closing snapshots (not annualized). */
@@ -1648,10 +1657,31 @@ export function calculatePeriodPerformance(
   // Opening value (transferred holdings) plus genuinely new money added in the period.
   const totalReturnBase = Math.max(0, openingValue) + periodCapitalIn;
 
+  const openingStockValue = openingStocks.reduce((sum, metric) => sum + safeNumber(metric.value), 0);
+  // Copy balances carried into the period open at the carried quantity (in dollars).
+  const openingValueMap = new Map<string, PeriodOpeningValue>(openingMetrics.map((metric) => {
+    const carried = isCopyWithCarry(metric.asset)
+      ? (carryOver ?? []).find((row) => row.kind === "asset" && row.assetId === metric.asset.id)
+      : undefined;
+    const currencyValue = carried ? Math.max(0, safeNumber(carried.quantity)) : metric.currencyValue;
+    return [metric.asset.id, {
+      value: Math.max(0, metric.marketValue),
+      currencyValue: currencyValue === undefined ? undefined : Math.max(0, safeNumber(currencyValue)),
+      currencyUnit: metric.currencyUnit,
+    }];
+  }));
+  // Shares still held at the end of the period, with what was paid for them during the period.
+  const heldSymbols = new Set(closingStocks.filter((metric) => metric.quantity > 0).map((metric) => metric.symbol));
+  const heldPurchases = periodBuys
+    .filter((order) => heldSymbols.has(normalizeSymbol(order.symbol)))
+    .reduce((sum, order) => sum + safeNumber(order.totalPrice), 0);
+  const stockCapital = openingStockValue + heldPurchases;
+
   return {
     openingDate,
-    openingValues: new Map(openingMetrics.map((metric) => [metric.asset.id, Math.max(0, metric.marketValue)])),
-    openingStockValue: openingStocks.reduce((sum, metric) => sum + safeNumber(metric.value), 0),
+    openingValues: openingValueMap,
+    openingStockValue,
+    stockCapital,
     openingValue,
     totalProfit,
     totalReturnBase,

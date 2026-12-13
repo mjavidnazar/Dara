@@ -86,7 +86,7 @@ import {
   marketValueText,
   currencySymbol,
 } from "../lib/portfolio";
-import type { PurchaseFundingBreakdown } from "../lib/portfolio";
+import type { PeriodOpeningValue, PurchaseFundingBreakdown } from "../lib/portfolio";
 
 import type {
   Asset,
@@ -2062,7 +2062,7 @@ export function AssetsView({
   onStockImport,
   onOpenStocks,
   openingValues,
-  openingStockValue,
+  stockCapital,
 }: {
   metrics: AssetMetric[];
   stockSummary: BourseSummary;
@@ -2081,8 +2081,8 @@ export function AssetsView({
   onStockImport?: () => void;
   onOpenStocks?: () => void;
   /** Value of each asset on the first day of the selected period. */
-  openingValues?: Map<string, number>;
-  openingStockValue?: number;
+  openingValues?: Map<string, PeriodOpeningValue>;
+  stockCapital?: number;
 }) {
   const [search, setSearch] = useState("");
   const [selectedCat, setSelectedCat] = useState("همه");
@@ -2287,6 +2287,8 @@ export function AssetsView({
           const avgLabel = isCopy ? `میانگین خرید هر ${unitLabel} (تومان)` : `میانگین خرید هر ${unitLabel}`;
           const priceLabel = isCopy ? `قیمت هر ${unitLabel} (تومان)` : `قیمت روز هر ${unitLabel}`;
           const share = portfolioTotalValue > 0 ? Math.max(0, item.marketValue) / portfolioTotalValue * 100 : 0;
+          const opening = openingValues?.get(item.asset.id);
+          const openingHasCurrency = opening?.currencyValue !== undefined && Boolean(opening?.currencyUnit);
           const signedBase = (value: number) =>
             `${value >= 0 ? "+" : "−"}${nf.format(Math.abs(roundTwo(value)))} ${baseUnit}`;
           return (
@@ -2442,16 +2444,29 @@ export function AssetsView({
                       </b>
                     </div>
                   )}
-                  <div title={dateFrom ? undefined : "ارزش اول دوره فقط وقتی یک دوره انتخاب شده باشد معنا دارد"}>
-                    <small>ارزش اول دوره</small>
-                    <b>
-                      {!dateFrom
-                        ? "—"
-                        : money(isBourse ? (openingStockValue ?? 0) : (openingValues?.get(item.asset.id) ?? 0))}
-                    </b>
-                  </div>
+                  {isBourse ? (
+                    <div title={dateFrom
+                      ? "سرمایهٔ اول دوره به‌اضافهٔ خریدهای سهامی که تا پایان دوره نگه داشته شده‌اند"
+                      : "سرمایه حال حاضر دوره فقط وقتی یک دوره انتخاب شده باشد معنا دارد"}>
+                      <small>سرمایه حال حاضر دوره</small>
+                      <b>{dateFrom ? money(stockCapital ?? 0) : "—"}</b>
+                    </div>
+                  ) : (
+                    <div title={dateFrom ? undefined : "ارزش اول دوره فقط وقتی یک دوره انتخاب شده باشد معنا دارد"}>
+                      <small>ارزش اول دوره</small>
+                      <b>
+                        {!dateFrom ? "—" : openingHasCurrency ? (
+                          <>
+                            {nf.format(roundTwo(opening?.currencyValue ?? 0))} {opening?.currencyUnit}
+                            <br />
+                            <span className="muted-inline">{money(opening?.value ?? 0)}</span>
+                          </>
+                        ) : money(opening?.value ?? 0)}
+                      </b>
+                    </div>
+                  )}
                   <div>
-                    <small>{dateFrom ? "سود / زیان بازه" : "سود / زیان کل"}</small>
+                    <small>{dateFrom ? "سود کل بازه" : "سود کل"}</small>
                     {isCoin && item.baseProfit !== undefined ? (
                       <b className={item.baseProfit >= 0 ? "positive-text" : "negative-text"}>
                         {signedBase(item.baseProfit)}{" "}
@@ -2470,6 +2485,20 @@ export function AssetsView({
                         {item.usdProfit >= 0 ? "+" : "−"}{tetherFormat.format(Math.abs(item.usdProfit))} $
                       </b>
                     )}
+                  </div>
+                  {Math.round(item.realizedProfit) !== 0 && (
+                    <div>
+                      <small>{dateFrom ? "سود محقق شده بازه" : "سود محقق شده"}</small>
+                      <b className={item.realizedProfit >= 0 ? "positive-text" : "negative-text"}>
+                        {signedMoney(item.realizedProfit)}
+                      </b>
+                    </div>
+                  )}
+                  <div>
+                    <small>{dateFrom ? "سود محقق نشده بازه" : "سود محقق نشده"}</small>
+                    <b className={item.unrealizedProfit >= 0 ? "positive-text" : "negative-text"}>
+                      {signedMoney(item.unrealizedProfit)}
+                    </b>
                   </div>
                 </div>
 

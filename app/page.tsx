@@ -1099,7 +1099,7 @@ export default function App() {
               onStockImport={() => stockImportRef.current?.click()}
               onOpenStocks={() => setView("stocks")}
               openingValues={periodPerformance?.openingValues}
-              openingStockValue={periodPerformance?.openingStockValue}
+              stockCapital={periodPerformance?.stockCapital}
             />
           )}
 

@@ -614,7 +614,8 @@ td { padding: 13px 10px; border-bottom: 1px solid #edf1ef; font-size: 10px; }
 
 .assets-grid-full { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
 .category-tag { font-size: 10px; color: var(--muted); background: #f1f5f3; padding: 2px 8px; border-radius: 4px; display: inline-block; margin-bottom: 4px; }
-.body-val-row { display: flex; flex-direction: column; align-items: flex-end; text-align: left; gap: 2px; margin-bottom: 12px; }
+.body-val-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.body-val-row > strong { display: flex; flex-direction: column; align-items: flex-end; text-align: left; min-width: 0; }
 .body-val-row span { color: var(--muted); font-size: 11px; }
 .body-val-row strong { font-size: 18px; color: var(--ink); }
 .body-val-sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
